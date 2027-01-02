@@ -2,7 +2,7 @@
  "fixture": "E",
  "title": "What each device answer proves: refused ends the job, busy keeps the attempt, replay allows one new attempt above the mark, duplicate and a second replay read the job",
  "kind": "lifecycle",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "devices": {

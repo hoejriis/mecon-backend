@@ -122,4 +122,7 @@ class PahoTransport:
                 c.disconnect()
             except Exception:  # noqa: BLE001
                 pass
-            c.loop_stop()
+            try:
+                c.loop_stop()
+            except AttributeError:  # paho's thread ended between loop_stop's check and its join: it is stopped (Issue #470)
+                pass

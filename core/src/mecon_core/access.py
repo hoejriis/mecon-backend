@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .config import read_secret_file
@@ -107,6 +107,19 @@ CAPABILITIES: dict[str, Capability] = _rows(
                area="events"),
     Capability("events.device_status", "device", frozenset({"assigned_user"}), content=False, served=True,
                source="core", area="events"),
+    # reader-core: the message history of the caller's own devices (listConversations, getConversation, listMessages)
+    # and the caller's read mark (markConversationRead). Message text: the assignee only. ``messaging.read`` also reads
+    # the caller's own identities (listIdentities), with these devices as the Companions it names.
+    Capability("messaging.read", "device", frozenset({"assigned_user"}), content=True, served=True, source="core",
+               area="messaging"),
+    Capability("messaging.mark_read", "device", frozenset({"assigned_user"}), content=True, served=True,
+               source="core", area="messaging", write=True),
+    # reader-core: a send as an identity carried by the caller's own device (createSendAttempt) and the state of the
+    # caller's own attempts (getSendAttempt). The assignee only; an agent token needs the ``send`` area.
+    Capability("messaging.send", "device", frozenset({"assigned_user"}), content=True, served=True, source="core",
+               area="send", write=True),
+    Capability("messaging.send_read", "device", frozenset({"assigned_user"}), content=True, served=True,
+               source="core", area="send"),
     # access-tokens: mint, list and revoke, the caller's own act at a browser session. No area: no token reaches it.
     Capability("tokens.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
     # native coverage credentials (Reader API draft 22): the caller's own sources. The reads take an agent token with
@@ -119,7 +132,7 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # native push tokens (Reader API draft 28): the caller's own registrations, bound to the session. No area: an agent
     # token has no session, so no token reaches it.
     Capability("push_native.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
-    # device assignment offers (reader-core draft 21): the offers made to the caller, and their answer. No area: an answer
+    # device assignment offers (reader-core draft 22): the offers made to the caller, and their answer. No area: an answer
     # is a person's own act, so no token reaches it. Served only while the core's ``[assignment_offers]`` is on.
     Capability("assignment_offers.read", "account", frozenset({"self"}), content=False, served=True, source="core"),
     Capability("assignment_offers.answer", "account", frozenset({"self"}), content=False, served=True, source="core",
@@ -127,6 +140,10 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # endpoint discovery (reader-core draft 18): a grant for the caller's own session. A grant is a credential that makes a
     # session, so no area: no agent token reaches it.
     Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    # offline leases: a lease for the caller's own session, and the public keys that verify leases. No area: a lease
+    # outlives what authorized it, so no agent token reaches it.
+    Capability("leases.issue", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    Capability("leases.keys", "account", frozenset({"self"}), content=False, served=True, source="core"),
     # device-management v1's job operations (jobs.dm): the change of a device a Fleet Owner previews and applies (every
     # operation the preview names is a Fleet Owner's in the profile's allowlist, so one row decides them all), and the
     # caller's own jobs. None is a row of the profile, so none is checked against it.
@@ -142,11 +159,25 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # token reaches it. Served only while the core has a ``[custody]``.
     Capability("custody.status", "device", frozenset({"assigned_user", "fleet_owner", "instance_admin"}),
                content=False, served=True, source="core"),
+    # admin-api getBrokerStatus: the brokers this core is attached to, the Instance Admin's alone. The resource is the
+    # instance: only the Instance Admin flag, read on this call, reaches it. An agent token needs the ``admin`` area,
+    # and one that names a fleet is refused: the status is of the whole Deployment.
+    Capability("brokers.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
+               area="admin"),
+    # admin-api readEvents: the core's own last log events, the Instance Admin's alone. The resource is the instance: only
+    # the Instance Admin flag, read on this call, reaches it. An agent token needs the ``admin`` area and no fleet.
+    Capability("instance_events.read", "instance", frozenset({"instance_admin"}), content=False, served=True,
+               source="core", area="admin"),
     # admin-api: the public observation sources, the Instance Admin's alone (listSources, createSource and the
     # source.pause and source.resume actions). The resource is the instance: only the Instance Admin flag, read on
     # this call, reaches it; a Fleet Owner or any other account is ``forbidden``. No area: no agent token reaches it.
     Capability("sources.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core"),
     Capability("sources.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
+               write=True),
+    # The Deployment's retention (admin-api getRetention; settings-scopes previewChanges and applyChanges on its two
+    # keys): the Instance Admin's alone, by the same check. No area: no agent token reaches it.
+    Capability("retention.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core"),
+    Capability("retention.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
                write=True),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),
@@ -289,11 +320,13 @@ def write_allowed(grant: tokens_api.AgentGrant, row: Capability) -> bool:
 
 def _narrow(conn: sqlite3.Connection, grant: tokens_api.AgentGrant, row: Capability, resource_id: str | None) -> None:
     """An agent token reaches only its areas (``forbidden`` outside them), writes only with ``write`` access, and,
-    when it names a fleet, no resource outside that fleet (``not_found``)."""
+    when it names a fleet, no resource outside that fleet (``not_found``) and not the whole instance (``forbidden``)."""
     if row.area is None or row.area not in grant.areas:
         raise Refused("forbidden")
     if not write_allowed(grant, row):
         raise Refused("forbidden")
+    if grant.fleet_id is not None and row.resource == "instance":
+        raise Refused("forbidden")  # the whole instance is outside any one fleet
     if grant.fleet_id is None or resource_id is None:
         return
     if row.resource == "device" and not tokens_api.device_in_fleet(conn, resource_id, grant.fleet_id):
@@ -392,6 +425,11 @@ def areas(conn: sqlite3.Connection, account_id: str) -> dict[str, str]:
         return out
     except sqlite3.Error as e:
         raise CoreUnavailable(f"the access tables cannot be read ({type(e).__name__})") from None
+
+
+def area_available(conn: sqlite3.Connection, allowed: Allowed, area: str) -> bool:
+    """Whether ``/lookup`` answers ``available`` for this area to this caller now, an agent token's own areas included."""
+    return areas(conn, allowed.account_id)[area] == "available" and (allowed.token is None or area in allowed.token.areas)
 
 
 def agent_caller(conn: sqlite3.Connection, secret: str,
@@ -529,7 +567,7 @@ def refusal(r: Refused) -> JSONResponse:
     return _json(404, NOT_FOUND)
 
 
-Answer = Callable[[Allowed, dict], Awaitable[tuple[int, dict]]]
+Answer = Callable[[Allowed, dict], Awaitable[tuple[int, "dict | None"]]]  # None: an answer with no body (204)
 
 
 Before = Callable[[dict, CallerRef], "tuple[int, dict] | None"]
@@ -577,6 +615,8 @@ def core_operation(identity, path: str, operation: str, *, capability: str, requ
             return refuse(r)
         except CoreUnavailable:
             return _json(503, UNAVAILABLE, {"Retry-After": "1"})
+        if out is None:
+            return Response(status_code=status, headers=NO_STORE)
         return _json(status, out)
 
     endpoint.core_operation = (operation, capability)  # type: ignore[attr-defined]

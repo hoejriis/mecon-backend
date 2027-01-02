@@ -1,10 +1,10 @@
 // The reach map of scripts/lib/run-tests.mjs, on a tiny fixture (a module with two functions and a test file calling them).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { lineOffsets, makeTestRunner } from './scripts/lib/run-tests.mjs';
+import { lineOffsets, makeTestRunner, treeDigest } from './scripts/lib/run-tests.mjs';
 
 const SRC = `export const f = (x) => {\n  return x + 1;\n};\nexport const g = (x) => {\n  return x * 2;\n};\n`;
 const TESTS = `import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { f, g } from './src.mjs';\n` +
@@ -87,6 +87,11 @@ test('a mutant stops at the first run that fails, and that test runs first among
   assert.deepEqual(next.runs, ['cheap one cheap two', 'dear three']);
 }));
 
+test('a near-free test slowed past the share of the control run still runs with the cheap ones', () => logged([['dear one', 230], ['cheap one', 25], ['dear two', 160], ['cheap two', 0], ['dear three', 300]], async (mutant) => {
+  const r = await mutant('dear one');
+  assert.deepEqual(r.runs, ['cheap one cheap two', 'dear two', 'dear one', 'dear one'], 'the killer runs once more alone');
+}));
+
 test('what killed a neighbour comes before what killed more mutants elsewhere', () => logged(DEAR, async (mutant) => {
   await mutant('dear one', { group: 'a' });
   for (let k = 0; k < 3; k++) await mutant('dear two', { group: 'b' });
@@ -130,4 +135,83 @@ test('lineOffsets gives the first non-blank character of each line in the ranges
   assert.deepEqual(lineOffsets(text, [[1, 2]]), [0, 5]);
   assert.deepEqual(lineOffsets(text, [[3, 5]]), [text.indexOf('ef')]);
   assert.deepEqual(lineOffsets(text, [[5, 9]]), [text.indexOf('ef')]);
+});
+
+// The reach map read in the control run (scripts/lib/reach-hooks.mjs): one run of the file, and what each test alone would show.
+const reachOf = async (src, tests, opts = {}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'one-run-'));
+  try {
+    writeFileSync(join(dir, 'src.mjs'), src);
+    writeFileSync(join(dir, 'fixture.test.mjs'), `import test from 'node:test';\nimport { spawnSync } from 'node:child_process';\nimport { appendFileSync } from 'node:fs';\nimport * as s from './src.mjs';\nappendFileSync(${JSON.stringify(join(dir, 'runs'))}, 'x');\n${tests}`);
+    if (opts.child) writeFileSync(join(dir, 'child.mjs'), opts.child);
+    const runner = makeTestRunner('fixture.test.mjs', { reach: { files: ['src.mjs'], workers: 2 } });
+    const control = await runner(dir);
+    assert.equal(control.status, 0, control.out);
+    return { info: runner.reachInfo, runs: readFileSync(join(dir, 'runs'), 'utf8').length, at: (text) => runner.testsReaching('src.mjs', src.indexOf(text)) };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+};
+
+test('the control run itself gives the reach map, without a run per test', async () => {
+  const r = await reachOf(SRC, `test('uses f', () => { s.f(1); });\ntest('uses g', () => { s.g(2); });\ntest('uses none', () => {});\n`);
+  assert.equal(r.info.oneRun, true);
+  assert.equal(r.runs, 1);
+  assert.deepEqual([r.at('x + 1'), r.at('x * 2')], [['uses f'], ['uses g']]);
+});
+
+test('a function that V8 has optimised is still seen in every test that calls it', async () => {
+  const src = `export const hot = (x) => x + 1;\nexport const loop = (n) => { let t = 0; for (let i = 0; i < n; i++) t = hot(t); return t; };\n`;
+  const names = ['one', 'two', 'three', 'four'];
+  const r = await reachOf(src, names.map((n) => `test('${n}', () => { s.loop(3000000); });\n`).join(''));
+  assert.equal(r.info.oneRun, true);
+  assert.deepEqual(r.at('x + 1'), names);
+});
+
+test('code that runs while the files load is reached by every test, and a function nobody called by none', async () => {
+  const src = `const table = () => {\n  return [1];\n};\nexport const t = table();\nexport const outer = (x) => {\n  const inner = () => 7;\n  return x ? inner() : 0;\n};\n`;
+  const r = await reachOf(src, `test('a', () => { s.outer(0); });\ntest('b', () => {});\n`);
+  assert.equal(r.info.oneRun, true);
+  assert.deepEqual(r.at('return [1]'), ['a', 'b']);
+  assert.deepEqual(r.at('const inner'), ['a']);
+  assert.deepEqual(r.at('7'), []);
+});
+
+test('what a process started by a test executes counts for that test only', async () => {
+  const r = await reachOf(SRC, `test('does not', () => {});\ntest('starts one', () => { spawnSync(process.execPath, ['child.mjs']); });\ntest('nor this', () => {});\n`,
+    { child: `import { f } from './src.mjs';\nf(1);\n` });
+  assert.equal(r.info.oneRun, true);
+  assert.deepEqual(r.at('x + 1'), ['starts one']);
+});
+
+test('a kill found with the map of the control run is checked by that test alone, not by a run of the whole file', () => logged(DEAR, async (mutant) => {
+  const r = await mutant('dear two');
+  assert.deepEqual(r.named, ['dear two']);
+  assert.equal(r.runs.at(-1), 'dear two');
+  assert.ok(r.runs.every((x) => x.split(' ').length < DEAR.length), JSON.stringify(r.runs));
+}, { reach: { files: ['src.mjs'] } }));
+
+test('tests inside a test, or two of one name, give no map in one run, so each test is run alone', async () => {
+  const sleep = 'const nap = () => new Promise((r) => { setTimeout(r, 50); });\n';
+  const overlap = await reachOf(SRC, `${sleep}test('group', { concurrency: true }, async (t) => { await Promise.all([t.test('x', async () => { await nap(); s.f(1); }), t.test('y', async () => { await nap(); s.g(1); })]); });\n`);
+  assert.equal(overlap.info.oneRun, false);
+  const twins = await reachOf(SRC, `test('twin', () => { s.f(1); });\ntest('twin', () => { s.g(1); });\n`);
+  assert.equal(twins.info.oneRun, false);
+  assert.ok(twins.runs > 1);
+});
+
+test('a digest of the files changes with a file, its name or a new one, and leaves node_modules out', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'digest-'));
+  try {
+    writeFileSync(join(dir, 'a'), 'x');
+    const first = treeDigest(dir);
+    mkdirSync(join(dir, 'node_modules'));
+    writeFileSync(join(dir, 'node_modules', 'm'), 'x');
+    assert.equal(treeDigest(dir), first);
+    writeFileSync(join(dir, 'a'), 'y');
+    assert.notEqual(treeDigest(dir), first);
+    writeFileSync(join(dir, 'a'), 'x');
+    assert.equal(treeDigest(dir), first);
+    mkdirSync(join(dir, 'sub'));
+    writeFileSync(join(dir, 'sub', 'b'), '');
+    assert.notEqual(treeDigest(dir), first);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

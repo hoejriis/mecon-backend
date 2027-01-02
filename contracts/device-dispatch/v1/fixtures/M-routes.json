@@ -2,7 +2,7 @@
  "fixture": "M",
  "title": "Routes: direct, a Reader bridge and a LoRa relay through a gateway of the same fleet; eligibility at each delivery, relay answers that are never device results, no second route while a delivery is open",
  "kind": "route",
- "contract_version": "1.0.0-draft.3",
+ "contract_version": "1.0.0-draft.5",
  "runs": [
   {
    "note": "1. The target is online: the route is direct, even with a Reader bridge and gateways present",

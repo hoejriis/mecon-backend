@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.1';
+export const CONTRACT_VERSION = '1.0.0-draft.2';
 export const SCOPES = ['user', 'application', 'device', 'fleet', 'deployment', 'infrastructure'];
 /** What a caller can be to a subject. A role is never a principal by itself: an Instance Admin is `instance_admin` and nothing else. */
 export const PRINCIPALS = ['self', 'assigned_user', 'assigned_user_connected', 'fleet_owner', 'instance_admin'];
@@ -83,7 +83,7 @@ export const CATALOGUE = [
   C('fleet', 'channel.fleet_secret', 'secret', { secret: true, read: OWN, write: OWN }),
   C('deployment', 'deployment.name', 'string', { min: 1, max: 64, default: 'deployment', read: ADM, write: ADM }),
   C('deployment', 'ota.night_window_tz', 'string', { pattern: '^(UTC|[A-Za-z_]+/[A-Za-z_]+)$', default: 'UTC', read: ADM, write: ADM }),
-  C('deployment', 'retention.observations_days', 'int', { min: 1, default: 365, read: ADM, write: ADM, confirm: 'decrease' }),
+  C('deployment', 'retention.observations_days', 'int', { min: 1, default: 90, read: ADM, write: ADM, confirm: 'decrease' }),
   C('deployment', 'retention.coverage_days', 'int', { min: 1, default: 365, read: ADM, write: ADM, confirm: 'decrease' }),
   C('deployment', 'retention.disabled_user_days', 'int', { min: 1, default: 30, read: ADM, readonly: true, cls: 'status' }),
   C('deployment', 'invitations.pending_max', 'int', { min: 1, max: INVITE_PENDING_MAX, default: INVITE_PENDING_MAX, read: ADM, write: ADM }),

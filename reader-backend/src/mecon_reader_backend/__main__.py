@@ -6,7 +6,9 @@
   default the core URL) and `HttpReaderCore` (contracts/reader-core/v1). The reader core gets the service token read
   from `--token-file`; the session lookup gets the one from `--lookup-token-file`, or the same token when that is not
   given. `HttpTokenCore` (contracts/access-tokens/v1, the core's mint, list and revoke), `HttpCoverageCore` (the core's
-  native coverage credential operations) and `HttpNativePushCore` (its native push token operations) use the core URL and the reader core's token. Every option also reads an environment variable (named in `--help`).
+  native coverage credential operations), `HttpNativePushCore` (its native push token operations), `HttpEventCore` (its
+  last log events) and `HttpOperatorReads` (its job, enrolment and broker status reads) use the core URL and the reader
+  core's token. Every option also reads an environment variable (named in `--help`).
 
 Either way it listens on the loopback address unless `--host` says otherwise.
 """
@@ -18,9 +20,15 @@ import logging
 import os
 import sys
 
-from . import jsonlog
+from . import jsonlog, logring
 
 log = logging.getLogger("mecon_reader_backend")
+
+
+# An open event stream never ends on its own, so a stop waits at most this long for open responses. It is above the default
+# bounds of a session lookup and a core call together (2 s and 5 s), so a send in progress still gets its answer, and
+# below the 10 s after which a container is killed.
+GRACEFUL_STOP_S = 8
 
 
 def _env_float(name: str, default: float) -> float:
@@ -69,9 +77,14 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--log-level", default=os.environ.get("MECON_READER_LOG_LEVEL") or "info",
                    help="debug, info, warn or error: the lowest level of the facade's own log lines, one JSON object each on "
                         "stderr (MECON_READER_LOG_LEVEL, info)")
+    p.add_argument("--log-ring", type=int, default=int(os.environ.get("MECON_READER_LOG_RING") or logring.DEFAULT_SIZE),
+                   help="how many of the facade's own last log events are kept in memory for an Instance Admin to read "
+                        f"(MECON_READER_LOG_RING, {logring.DEFAULT_SIZE}; 1 to {logring.MAX_SIZE})")
     args = p.parse_args(argv)
     if args.log_level not in jsonlog.LEVELS:  # not `choices`: argparse does not check a default taken from the variable
         p.error("--log-level (or MECON_READER_LOG_LEVEL) must be debug, info, warn or error")
+    if not 1 <= args.log_ring <= logring.MAX_SIZE:
+        p.error(f"--log-ring (or MECON_READER_LOG_RING) must be 1 to {logring.MAX_SIZE}")
     if args.trusted_proxy is None:
         env = os.environ.get("MECON_READER_TRUSTED_PROXIES") or ""
         args.trusted_proxy = [x.strip() for x in env.split(",") if x.strip()]
@@ -83,15 +96,17 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def build(args: argparse.Namespace):
-    """(app, lookup, core) for the parsed options. Nothing is contacted until a request arrives."""
+    """(app, lookup, core) for the parsed options. Nothing is contacted until a request arrives. Attaches the log ring."""
     from . import FacadeConfig, create_app
+
+    ring = logring.attach("mecon_reader_backend", getattr(args, "log_ring", logring.DEFAULT_SIZE))
 
     if args.world:
         from .fakes import build as build_fake
 
         with open(args.world, encoding="utf-8") as f:
             desc = json.load(f)["worlds"][args.name]
-        from .fakes import FakeCoverageCore, FakeNativePushCore, FakeTokenCore
+        from .fakes import FakeCoverageCore, FakeEventCore, FakeNativePushCore, FakeTokenCore
 
         world, lookup, core = build_fake(desc)
         world.reader_origins = (args.origin,)
@@ -101,12 +116,14 @@ def build(args: argparse.Namespace):
         coverage = FakeCoverageCore(world) if world.coverage else None
         native_push = FakeNativePushCore(world) if world.native_push else None
         return create_app(lookup, core, cfg, token_core=FakeTokenCore(world), coverage_core=coverage,
-                          native_push_core=native_push), lookup, core
+                          native_push_core=native_push, event_core=FakeEventCore(world), log_ring=ring), lookup, core
 
     from .http_core import HttpReaderCore
     from .http_lookup import HttpSessionLookup
     from .http_coverage import HttpCoverageCore
+    from .http_events import HttpEventCore
     from .http_nativepush import HttpNativePushCore
+    from .http_operator_reads import HttpOperatorReads
     from .http_tokens import HttpTokenCore
 
     lookup = HttpSessionLookup(args.lookup_url or args.core_url, args.lookup_token_file or args.token_file,
@@ -121,22 +138,31 @@ def build(args: argparse.Namespace):
                        identity_rate_per_min=getattr(args, "identity_rate_per_min", 600))
     tokens = HttpTokenCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
     coverage = HttpCoverageCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
+    events = HttpEventCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
     native_push = HttpNativePushCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
+    operator_reads = HttpOperatorReads(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
     return create_app(lookup, core, cfg, token_core=tokens, coverage_core=coverage,
-                      native_push_core=native_push), lookup, core
+                      native_push_core=native_push, operator_reads_core=operator_reads, event_core=events,
+                      log_ring=ring), lookup, core
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
     import uvicorn
 
+    from .version import build_info
+
     jsonlog.configure(args.log_level, "mecon_reader_backend")
     app, _, _ = build(args)
+    b = build_info()
+    log.info("mecon-reader-facade %s, commit %s, built %s", b["version"] or "dev", b["commit"] or "unknown",
+             b["built_at"] or "unknown")
     if args.world:
         log.info("fake world %r: synthetic data only; logins are approved out of band", args.name)
     else:
         log.info("core %s: HTTP session lookup, reader core and token adapters", args.core_url)
-    uvicorn.run(app, host=args.host, port=args.port, log_config=None, log_level=None)
+    uvicorn.run(app, host=args.host, port=args.port, log_config=None, log_level=None,
+                timeout_graceful_shutdown=GRACEFUL_STOP_S)
     return 0
 
 

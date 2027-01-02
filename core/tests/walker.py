@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 
 from devices_helpers import tx
@@ -26,6 +27,7 @@ from identity_helpers import ORIGIN
 from isolation_world import CALLERS, World, leaked
 from mecon_core.coverage_sources import store as cstore
 from mecon_core.identity import nativepush as nstore
+from mecon_core.leases import api as lapi
 from mecon_core.messaging import store as mstore
 from mecon_core.tokens import store as tstore
 
@@ -36,32 +38,42 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "withdrawCoverageConsent": "coverage", "rotateCoverageCredential": "coverage",
               "revokeCoverageCredential": "coverage", "registerNativePush": "native_push",
               "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
+              "listConversations": "history", "getConversation": "history", "markConversationRead": "history",
+              "listMessages": "history", "listIdentities": "directory",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
+              "createSendAttempt": "sends", "getSendAttempt": "sends",
               "listDeviceAssignmentOffers": "fleet_reads",
               "listAssignmentOffers": "offers", "declineAssignmentOffer": "offers",
-              "listSources": "sources", "createSource": "sources"}
+              "getJob": "job_reads", "listJobs": "job_reads", "getBrokerStatus": "job_reads",
+              "listSources": "sources", "createSource": "sources", "runAction": "sources", "createLease": "leases",
+              "listLeaseKeys": "leases",
+              "getRetention": "retention", "previewChanges": "retention", "applyChanges": "retention"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
-NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
+# getJob is one of them because no caller of the walk has made a job: its answers are read in test_token_reads.py.
+NOT_CONFIGURED = frozenset({"issueEndpointGrant", "getJob"})
 # The operations only some callers can succeed at (an agent token is an Instance Admin's to mint and revoke): the walk
 # needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
-                         "listFleetAccounts", "getDevice", "listFleetDevices", "listDeviceAssignmentOffers",
+                         "listFleetAccounts", "getDevice", "listFleetDevices", "getBrokerStatus", "listDeviceAssignmentOffers",
                          "declineAssignmentOffer",  # the account an open offer was made to
-                         "listSources", "createSource"})  # the sources: the Instance Admin's alone
+                         "getConversation", "markConversationRead", "listMessages",
+                         "createSendAttempt", "getSendAttempt",
+                         "listSources", "createSource", "runAction",  # the sources: the Instance Admin's alone
+                         "getRetention", "previewChanges", "applyChanges"})  # and so the retention
 # Each route that is not a core_operation, by its path.
-UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
+UNSCOPED = {"/healthz": "health", "/readyz": "health", "/version": "health", "/reader/health": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
             "/reader/login/confirm": "sign_in", "/reader/logout": "logout",
             "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery",
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-         "offers", "sources", "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-                           "offers", "sources", "logout"})
+ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "history", "directory", "sends", "tokens", "coverage", "native_push", "grant", "fleet_reads",
+         "offers", "job_reads", "sources", "retention", "leases", "logout")
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "history", "directory", "sends", "tokens", "coverage", "native_push", "grant", "fleet_reads",
+                           "offers", "job_reads", "sources", "retention", "leases", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -159,6 +171,26 @@ class Walker:
                 oldest = c.execute("SELECT coalesce(min(seq), 1) FROM messaging_events").fetchone()[0]
             return [{"caller": ref, "cursor": None, "wait_s": 0},
                     {"caller": ref, "cursor": mstore.cursor_of(oldest - 1), "wait_s": 0}]
+        if route.cls == "history":
+            # The caller's own list, then every planted conversation by id, the caller's or not: an answer for what is
+            # not theirs must be the refusal and hold nothing of it. Its message id is the planted one.
+            if route.operation == "listConversations":
+                return [{"caller": ref, "limit": 200}, {"caller": ref, "limit": 1}]
+            ids = [(h["conversation_id"], h["message_id"]) for h in w.history]
+            if route.operation == "markConversationRead":
+                return [{"caller": ref, "conversation_id": c, "up_to": m} for c, m in ids]
+            return [{"caller": ref, "conversation_id": c} for c, _ in ids]
+        if route.cls == "directory":
+            return [{"caller": ref}]
+        if route.cls == "sends":
+            # A send as every planted identity to its own target, the caller's or not, and every planted attempt by
+            # id: an answer for what is not theirs must be the refusal and hold nothing of it.
+            if route.operation == "getSendAttempt":
+                return [{"caller": ref, "attempt_id": a["attempt_id"]} for a in w.attempts]
+            return [{"caller": ref, "request": {"client_draft_id": "walk", "client_attempt_id": f"walk-{a['key']}",
+                                                "identity_id": a["identity_id"], "content": {"kind": "text", "text": "w"},
+                                                "target": {"kind": "contact", "id": a["target_id"]}}}
+                    for a in w.attempts]
         if route.cls == "tokens":
             # An agent token, then a bridge token for each device the caller holds now (its own device id is its
             # canary). The revoke tries the caller's last mint and every token the world minted for someone else:
@@ -221,12 +253,28 @@ class Walker:
             if route.operation == "declineAssignmentOffer":
                 return [{"caller": ref, "offer_id": f"aoff-{n}", "idempotency_key": f"walk-{who}-{n}"} for n in (1, 2)]
             return [{"caller": ref}]
+        if route.cls == "job_reads":
+            if route.operation == "getJob":
+                return [{"caller": ref, "job_id": j} for j in ("job-1", "job-1000000001")]
+            return [{"caller": ref}]
         if route.cls == "sources":
             # The admin-api public observation sources: the Instance Admin's alone, every other caller is forbidden.
             if route.operation == "createSource":
                 return [{"caller": ref, "key": f"walk-src-{who}", "body": {"name": f"walk source {who}"}}]
+            if route.operation == "runAction":  # pause the caller's own source (made by createSource), if any
+                made = self.state.get((who, "/observations/sources/create"), {}).get("id", "src_0000000000000000")
+                return [{"caller": ref, "key": f"walk-act-{who}", "body": {"action": "source.pause", "target_id": made}}]
             return [{"caller": ref}]
-        if route.cls == "logout":
+        if route.cls == "retention":
+            # The Deployment's retention: the Instance Admin's alone. The apply names the caller's own preview, if any.
+            if route.operation == "previewChanges":
+                return [{"caller": ref, "subject_id": self.rig.core.instance["instance_id"],
+                         "body": {"changes": [{"key": "retention.observations_days", "value": 400}]}}]
+            if route.operation == "applyChanges":
+                made = self.state.get((who, "/operations/settings/preview"), {}).get("preview_id", "prv-999999")
+                return [{"caller": ref, "preview_id": made, "key": f"walk-ret-{who}", "body": None}]
+            return [{"caller": ref}]
+        if route.cls in ("leases", "logout"):
             return [{"caller": ref}]
         raise AssertionError(f"no requests for class {route.cls}")
 
@@ -261,6 +309,8 @@ class Walker:
                 break
             if route.cls == "list" and answer.get("next_cursor"):
                 body = {**body, "cursor": answer["next_cursor"]}
+            elif route.cls == "history" and answer.get("next_cursor"):
+                body = {**body, "cursor": answer["next_cursor"]}
             elif route.cls == "events" and answer.get("events"):
                 body = {**body, "cursor": answer["cursor"]}
             else:
@@ -284,7 +334,7 @@ class Walker:
         op_of = {(r.path, r.method): r.operation for r in rep.routes}
         for call in rep.calls:
             # An id the caller itself named in the request (a device or a fleet) is not a leak to be told it back.
-            named = {v for k, v in (call.body or {}).items() if k in ("device_id", "fleet_id")}
+            named = {v for k, v in (call.body or {}).items() if k in ("device_id", "fleet_id", "conversation_id")}
             # Each fleet read shows a Fleet Owner its own kind of their fleets' values by contract (account ids and
             # names, or device ids; listFleets none); on any other route, or another read, they are still a leak.
             key = (call.path, call.method)
@@ -299,7 +349,7 @@ class Walker:
             if not mine:
                 rep.problems.append(f"{route.method} {route.path}: never called")
             if route.cls in SCOPED_CLASSES and route.operation in ANY_SUCCESS:
-                if not any(c.status in (200, 201) for c in mine):
+                if not any(c.status in (200, 201, 204) for c in mine):
                     rep.problems.append(f"{route.method} {route.path}: never answered a success to anyone")
             elif route.cls in SCOPED_CLASSES and route.operation in NOT_CONFIGURED:
                 for who in CALLERS:
@@ -312,6 +362,13 @@ class Walker:
         return rep
 
 
+def lapi_key(w: World) -> str:
+    """A made-up lease signing key file: the walk's core issues offline leases."""
+    path = os.path.join(w.rig.core.cfg.data_dir, "..", "lease-key")
+    lapi.generate_key_file(path)
+    return path
+
+
 def prepare(w: World) -> None:
     """The world as the walk sees it: a device status of every device (spares included), and a bridge token minted by
     each device's holder for it (``w.tokens``); then alice's dev_r moved to dora (which revokes alice's token for it:
@@ -320,6 +377,7 @@ def prepare(w: World) -> None:
     w.tokens = {}
     w.rig.identity.assignment_offers = True
     w.rig.identity.coverage_sources = True  # the capability is on; each caller has a source with its credential
+    w.rig.identity.leases = tx(w.c, lapi.load, lapi_key(w), int(w.rig.clock()))
     w.coverage = {}
     w.native = {}  # each caller's registered push token (a canary)
     for who in CALLERS:
@@ -336,6 +394,9 @@ def prepare(w: World) -> None:
             "device_id": w.dev[key]}}, int(w.rig.clock()))
         w.tokens.setdefault(who, []).append(row.id)
     for key in w.dev:
+        w.identity_of(key)
+        w.history_of(key)  # before dev_r moves: its history and identity stay alice's, who then holds it no more
+        w.attempt_of(key)  # and so does its send attempt
         w.status(key)
         if w.holder(key) is not None:
             bridge(key)

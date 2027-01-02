@@ -13,11 +13,12 @@ link's page would show), ``invite-link`` (a mailed invitation's token), ``login-
 ``unissued-request-id`` (a well-formed request id this core never issued), ``end-session``, ``age-out-events`` and
 ``session-authority-down``/``-up``; for the reader-core cases ``issue-session``, ``user-id``, ``end-session`` and
 ``expire-session`` (by ``session_ref``), ``core-degraded``/``-recovered``, ``age-out-events``, ``reassign-device`` and
-``device-status`` (reader-core draft 14), and the switch ``endpoint_discovery`` (the discovery cases: off, the world's
+``device-status`` (reader-core draft 14), the switches ``sending`` (the send and lease cases) and ``lease_signing`` (the lease cases), and the switch ``endpoint_discovery`` (the discovery cases: off, the world's
 start, is a core with no ``[endpoints]``). The facade isolation suite (reader-backend/tests/test_core_isolation.py)
 also uses ``disable_account``, which no published case names. Every other action is missing here on purpose, so the harness reports the
-cases that use it as not applicable. Messaging, sends, identities and the other capabilities are not served by this
-core yet, so the cases that need them fail and say why.
+cases that use it as not applicable. The world's messages are put into the history of its Companions, and ``receive-channel`` (with a
+packet hash or without) adds one. Its identities are in the core's directory. Sends, contacts, channels and the other capabilities are not served by
+this core yet, so the cases that need them fail and say why.
 
 Run from reader-backend/, with this core on the path:
 
@@ -32,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import pathlib
 import secrets
 import shutil
@@ -46,6 +48,7 @@ import uvicorn
 
 from helpers import make_cfg
 from identity_helpers import Recorder, key_file, token_file
+from mecon_core import logring
 from mecon_core.app import create_app
 from mecon_core.config import IdentityConfig
 from mecon_core.devices import api as devices_api
@@ -53,7 +56,11 @@ from mecon_core.devices import store as dstore
 from mecon_core.errors import CoreUnavailable
 from mecon_core.identity import api as identity_api
 from mecon_core.identity import store, tokens
+from mecon_core.messaging import api as messaging_api
+from mecon_core.messaging import history as mhistory
+from mecon_core.leases import api as leases_api
 from mecon_core.service import Core
+from send_world import ports as send_ports
 
 # The coverage service (coverage/src) stands in for the Deployment's coverage ingestion route, reading this core's file.
 sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "coverage" / "src"))
@@ -83,11 +90,37 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+class _LeaseDirectory:
+    """The port of offline leases to identities, channels and the send switch, from the world: the core holds none of
+    them yet (Issue #541)."""
+
+    def __init__(self, driver: "CoreDriver", world: dict) -> None:
+        self.driver, self.world = driver, world
+        self.sending = world.get("switches", {}).get("sending") != "off"
+
+    def _user(self, account_id: str) -> dict:
+        return next(u for n, u in self.world["users"].items() if self.driver.accounts[n] == account_id)
+
+    def sending_enabled(self, conn) -> bool:
+        return self.sending
+
+    def identities(self, conn, account_id: str) -> list:
+        mine = {n: self.world["identities"][n] for n in self._user(account_id).get("identities", [])}
+        return [leases_api.LeaseIdentity(f"idn_{n}", self.driver.devices.get(i.get("device"), ""),
+                                         i.get("can_send", True)) for n, i in mine.items()]
+
+    def channels(self, conn, account_id: str) -> list[str]:
+        fleet = self._user(account_id).get("fleet")
+        return [f"channel_{n}" for n, c in self.world.get("channels", {}).items() if fleet in c.get("fleets", [])]
+
+
 class CoreDriver:
     def __init__(self) -> None:
         self.core = self.identity = self.mailer = self.app = self.discovery = self._stale_check = None
         self.accounts: dict[str, str] = {}  # world user name -> account id
         self.devices: dict[str, str] = {}  # world device name -> device id
+        self.identities: dict[str, str] = {}  # world identity name -> identity id
+        self.world: dict = {}
         self._read = None
         self._uploads: list[dict] = []
         self.coverage = None  # (Store, CoreAuthority, TestClient) while the world serves native coverage credentials
@@ -105,14 +138,18 @@ class CoreDriver:
             self.identity = identity_api.Identity(self.core, cfg, mailer=self.mailer, heartbeat_s=1.0)
             self._read = self.identity._read
             self._open_coverage(tmp, world)
+            self.sends = send_ports()
             if "push_native" in world.get("switches", {}):
                 self.identity.push_native = world["switches"]["push_native"] == "on"
             await self._seed(world)
+            await self._open_leases(tmp, world)
             port = _free_port()
             self.discovery = _Degradable(_discovery(tmp))
-            self.app = _Switch(create_app(self.core, close_on_shutdown=False, identity=self.identity),
+            ring = logring.attach("mecon_core")
+            self.app = _Switch(create_app(self.core, close_on_shutdown=False, identity=self.identity, ring=ring,
+                                          sends=self.sends),
                                create_app(self.core, close_on_shutdown=False, identity=self.identity,
-                                          discovery=self.discovery))
+                                          discovery=self.discovery, sends=self.sends))
             self._stale_check, self.identity.stale_check = self.identity.stale_check, None  # off: no [endpoints]
             server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=port, log_level="warning",
                                                    timeout_graceful_shutdown=2))
@@ -134,7 +171,31 @@ class CoreDriver:
             if self.core is not None:
                 self.core.close()
             shutil.rmtree(tmp, ignore_errors=True)
-            self.accounts, self.devices, self._uploads = {}, {}, []
+            self.accounts, self.devices, self.identities, self._uploads = {}, {}, {}, []
+
+    async def _open_leases(self, tmp: pathlib.Path, world: dict) -> None:
+        """Offline leases as ``[leases]`` configures them, with the world's ``lease_signing`` switch."""
+        self._lease_dir, self._leases = tmp, leases_api.Leases(None, _LeaseDirectory(self, world))
+        await self.rotate_lease_key()
+        self._lease_signing(world.get("switches", {}).get("lease_signing", "on"))
+
+    async def rotate_lease_key(self) -> None:
+        """What an operator does: a new key file, and a start with it."""
+        path = str(self._lease_dir / f"lease-key-{secrets.token_hex(4)}")
+        leases_api.generate_key_file(path)
+        loaded = await self.identity.write(lambda c: leases_api.load(c, path, self.identity.now()))
+        self._leases.key = self._lease_key = loaded.key
+
+    async def revoke_lease_keys(self) -> None:
+        """The operator revokes every key on record, then starts with a new one."""
+        await self.identity.write(lambda c: [leases_api.revoke(c, k[0], self.identity.now())
+                                             for k in leases_api.keys(c)])
+        await self.rotate_lease_key()
+
+    def _lease_signing(self, value: str) -> None:
+        """``on``; ``off``: the core offers leases and cannot sign (no usable key file); ``absent``: no ``[leases]``."""
+        self._leases.key = self._lease_key if value == "on" else None
+        self.identity.leases = None if value == "absent" else self._leases
 
     def _open_coverage(self, tmp: pathlib.Path, world: dict) -> None:
         """A world that lists the `coverage_sources` switch serves native coverage credentials: the core's capability
@@ -170,6 +231,13 @@ class CoreDriver:
             return
         if switch == "push_native":
             self.identity.push_native = value == "on"
+            return
+        if switch == "lease_signing":
+            self._lease_signing(value)
+            return
+        if switch == "sending":  # both read it: a send, and what a lease grants
+            self.sends.directory.enabled = value == "on"
+            self._leases.directory.sending = value == "on"
             return
         if switch != "coverage_sources" or self.coverage is None:
             raise NotApplicable(f"switch {switch}: this core has no such hook")
@@ -232,6 +300,101 @@ class CoreDriver:
                 return acct.account_id
             self.accounts[name] = await self.identity.write(invite_and_redeem)
         await self.identity.write(lambda c: self._seed_fleets(c, world, self.identity.now()))
+        self.world = world
+        await self.identity.write(self._seed_identities)
+        await self.identity.write(lambda c: self._seed_messages(c, self.identity.now()))
+        self._seed_directory(world)
+
+    def address_book(self, user: str) -> tuple[dict[str, str], dict[str, str]]:
+        """``(contacts, channels)`` the world's user can address, each id -> title: the contacts a device of their
+        fleet holds and the channels of their fleet, under the ids the history uses."""
+        who = self.world["users"][user]
+        fleet_devices = {d for u in self.world["users"].values() if u.get("fleet") == who.get("fleet")
+                         for d in u.get("devices", [])}
+        contacts = {f"contact_{n}": e["display_name"] for n, e in self.world.get("contacts", {}).items()
+                    if e.get("held_by") in fleet_devices}
+        channels = {f"channel_{n}": e["name"] for n, e in self.world.get("channels", {}).items()
+                    if who.get("fleet") in e.get("fleets", [])}
+        return contacts, channels
+
+    def _seed_directory(self, world: dict) -> None:
+        """The send ports' directory (``send_world``): the ports do not read the core's own identities, and the core holds no
+        contacts or channels."""
+        directory, radio = self.sends.directory, world.get("radio", {})
+        directory.native = radio.get("native_payload_bytes", directory.native)
+        directory.framing = radio.get("framing_bytes", directory.framing)
+        directory.scope = radio.get("scope_bytes", directory.scope)
+        directory.separator = radio.get("label_separator_bytes", directory.separator)
+        for user, u in world.get("users", {}).items():
+            for name in u.get("identities", []):
+                i = world.get("identities", {}).get(name, {})
+                directory.identities[f"idn_{name}"] = (self.accounts[user], self.devices.get(i.get("device")),
+                                                       i.get("can_send", True), i.get("sender_label", ""))
+            contacts, channels = self.address_book(user)
+            for kind, book in (("contact", contacts), ("channel", channels)):
+                for target_id, title in book.items():
+                    directory.targets[(self.accounts[user], kind, target_id)] = title
+
+    def _seed_identities(self, c) -> None:
+        """The world's identities, in the order the world lists each user's. A world gives a public key's prefix only:
+        the rest of the key is made up from the identity's name."""
+        for name, user in self.world.get("users", {}).items():
+            for i in user.get("identities", []):
+                desc = self.world["identities"][i]
+                rest = hashlib.sha256(i.encode()).hexdigest()
+                self.identities[i] = messaging_api.record_identity(
+                    c, account_id=self.accounts[name], display_name=desc["display_name"],
+                    public_key=(desc["public_key_prefix"] + rest)[:64], device_id=self.devices.get(desc.get("device")),
+                    may_send=desc.get("send_authorization") != "receive_only")
+
+    def _identity_user(self, identity: str) -> str:
+        return next(n for n, u in self.world.get("users", {}).items() if identity in u.get("identities", []))
+
+    def _record(self, c, identity: str, text: str, now: int, *, peer: str | None = None, channel: str | None = None,
+                direction: str = "inbound", sender_label: str | None = None, source_path: str = "backend",
+                packet_hash: str | None = None) -> tuple[str, str] | None:
+        """One of the world's messages in the history of the identity's Companion: ``(conversation_id, message_id)``,
+        or None when the Companion is not registered. The ids of contacts and channels are made up from
+        the world's names."""
+        device_id = self.devices.get(self.world.get("identities", {}).get(identity, {}).get("device"))
+        if device_id is None:
+            return None
+        kind, name = ("contact", peer) if peer is not None else ("channel", channel)
+        entry = self.world.get("contacts" if kind == "contact" else "channels", {}).get(name, {})
+        message_id = messaging_api.record_message(
+            c, device_id=device_id, identity_id=self.identities[identity], target_kind=kind, target_id=f"{kind}_{name}",
+            title=entry.get("display_name" if kind == "contact" else "name", name), direction=direction,
+            source_path=source_path, text=text, observed_at=now, sender_label=sender_label, packet_hash=packet_hash)
+        if message_id is None:
+            return None
+        row = c.execute("SELECT conversation_id FROM messaging_messages WHERE message_id = ?", (message_id,)).fetchone()
+        return row[0], message_id
+
+    def _seed_messages(self, c, now: int) -> None:
+        """The world's messages. A row the world gives a ``read`` flag has a status of its own, not the initial read
+        mark's: its user counts as signed in before it was recorded, and the read ones are marked. A row without the
+        flag is left to the initial mark."""
+        messages = self.world.get("messages", [])
+        for m in messages:
+            if "read" in m:
+                c.execute("INSERT OR IGNORE INTO identity_first_sign_ins (account_id, at) VALUES (?, ?)",
+                          (self.accounts[self._identity_user(m["identity"])], now))
+        marks = []
+        for m in messages:
+            made = self._record(c, m["identity"], m["text"], now, peer=m.get("peer"), channel=m.get("channel"),
+                                direction=m.get("direction", "inbound"), sender_label=m.get("sender_label"),
+                                source_path=m.get("source_path", "backend"), packet_hash=m.get("packet_hash"))
+            if made is not None and m.get("read"):
+                marks.append((self.accounts[self._identity_user(m["identity"])], *made))
+        for account_id, conversation_id, message_id in marks:
+            assert mhistory.mark_read(c, account_id, conversation_id, message_id)
+
+    async def receive_channel(self, identity: str, channel: str, sender_label: str, text: str,
+                              packet_hash: str | None = None) -> None:
+        """A channel message arriving at the Backend for ``identity``'s Companion."""
+        now = self.identity.now()
+        await self.identity.write(lambda c: self._record(c, identity, text, now, channel=channel,
+                                                         sender_label=sender_label, packet_hash=packet_hash))
 
     def _seed_fleets(self, c, world: dict, now: int) -> None:
         users = world.get("users", {})

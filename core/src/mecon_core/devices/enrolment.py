@@ -143,20 +143,25 @@ class Enrolments:
                 "caller_id": en["created_by"], "outcome": outcome, "cancel_requested_at": None,
                 "args": {"role": en["role"], "enrolee_id": en["enrolee_id"]}, "enrolment_id": en["enrolment_id"]}
 
-    def job(self, c: sqlite3.Connection, actor: str, job_id: str, now: int) -> dict | None:
+    def job(self, c: sqlite3.Connection, actor: str, job_id: str, now: int,
+            fleet_scope: str | None = None) -> dict | None:
         """The enrolment's job as ``getJob`` reads it: to the owner who opened the enrolment and to the account it
-        names, and to no one else (None)."""
+        names, and to no one else (None); with ``fleet_scope`` (an agent token's fleet), of that fleet only."""
         self.sweep(c, now)
         en = self._row(c, "job_id", job_id) if isinstance(job_id, str) else None
-        if en is None or actor not in (en["created_by"], en["enrolee_id"]):
+        if en is None or actor not in (en["created_by"], en["enrolee_id"]) \
+                or (fleet_scope is not None and en["fleet_id"] != fleet_scope):
             return None
         return self.job_view(en)
 
-    def jobs(self, c: sqlite3.Connection, actor: str, now: int, device_id: str | None = None) -> list[dict]:
-        """The enrolment jobs ``listJobs`` shows ``actor``, oldest first, for one device when ``device_id`` is given."""
+    def jobs(self, c: sqlite3.Connection, actor: str, now: int, device_id: str | None = None,
+             fleet_scope: str | None = None) -> list[dict]:
+        """The enrolment jobs ``listJobs`` shows ``actor``, oldest first, for one device when ``device_id`` is given and
+        of one fleet with ``fleet_scope``."""
         self.sweep(c, now)
         rows = c.execute("SELECT job_id FROM devices_enrolments WHERE (created_by = ? OR enrolee_id = ?) "
-                         "AND (? IS NULL OR device_id = ?) ORDER BY seq", (actor, actor, device_id, device_id))
+                         "AND (? IS NULL OR device_id = ?) AND (? IS NULL OR fleet_id = ?) ORDER BY seq",
+                         (actor, actor, device_id, device_id, fleet_scope, fleet_scope))
         return [self.job_view(self._row(c, "job_id", r[0])) for r in rows.fetchall()]
 
     def cancel_job(self, c: sqlite3.Connection, actor: str, job_id: str, now: int) -> tuple[int, dict]:
@@ -323,6 +328,16 @@ class Enrolments:
             out["binding_nonce"] = en["nonce"] if live else None
         return 200, out
 
+    def listing(self, c: sqlite3.Connection, actor: str, now: int, fleet_scope: str | None = None) -> tuple[int, dict]:
+        """``listEnrolments``: every enrolment ``read`` shows ``actor``, oldest first, with no nonce in any."""
+        self.sweep(c, now)
+        rows = c.execute(
+            "SELECT e.enrolment_id FROM devices_enrolments e WHERE (e.created_by = ? OR EXISTS (SELECT 1 FROM "
+            "devices_v_fleet_principals p WHERE p.fleet_id = e.fleet_id AND p.account_id = ? AND "
+            "(p.principal = 'fleet_owner' OR e.enrolee_id = ?))) AND (? IS NULL OR e.fleet_id = ?) ORDER BY e.seq",
+            (actor, actor, actor, fleet_scope, fleet_scope)).fetchall()
+        return 200, {"enrolments": [self.state_view(self._row(c, "enrolment_id", r[0])) for r in rows]}
+
     def bind(self, c: sqlite3.Connection, actor: str, enrolment_id: str, body: object, now: int,
              fleet_scope: str | None = None) -> tuple[int, dict]:
         """``bindEnrolment``."""
@@ -466,6 +481,9 @@ class Enrolments:
             if "UNIQUE" in str(e):
                 raise Refused("already_enrolled") from None
             raise
+        holds = proofs.deployment_record(rb)
+        if holds is not None:
+            store.record_authority(c, device_id, holds, now)
         if assignee is not None:
             try:
                 store.assign(c, device_id, assignee, now, actor)

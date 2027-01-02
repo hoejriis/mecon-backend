@@ -1,8 +1,8 @@
 """The public core (core/ in this repository) over HTTP, through its driver `core/tests/interop_driver.py`:
 
 - the Reader API session cases through the facade (`facade_interop.py`). The core serves sign-in, sessions, the
-  session lookup and its revocation feed, `listDevices` and `readEvents`, and nothing else yet, so the session cases
-  that read conversations are expected to fail, each at the step that needs what the core does not serve;
+  session lookup and its revocation feed, `listDevices`, `readEvents`, `listIdentities`, the conversation reads and the read mark: the
+  session cases and the history cases that need only these must pass;
 - the reader-core cases the core serves, replayed raw against it (`core_replay.DriverReplay`): every one must pass.
 
 Any other outcome, a new failure or an expected failure passing, fails this test, so the lists are kept true.
@@ -28,11 +28,25 @@ interop_driver = pytest.importorskip("interop_driver")
 SESSION_CASES = [c for f, c in load_cases() if f == "session"]
 
 # The first unmet expectation of each case the core cannot pass yet, and why.
-EXPECTED = {
-    # These read conversations, which the core does not serve yet (the facade answers 503).
-    "session-17": "CaseFailed: session-17 step 2: status 503, expected 200",
-    "session-18": "CaseFailed: session-18 step 2: status 503, expected 200",
-}
+EXPECTED: dict[str, str] = {}
+
+# The Reader API cases that need only the identities, the conversation and message reads and the read mark (with sign-in,
+# the session and the arrival of a channel message): every one passes. messaging-01 needs an identity that can send;
+# messaging-11 to -14 read contacts, channels or sends. The core does not serve those.
+HISTORY_CASE_IDS = ["messaging-02", *(f"messaging-{n:02d}" for n in range(3, 11)), "unread-01", "unread-02",
+                    "packethash-01", "packethash-02", "packethash-03"]
+HISTORY_CASES = [c for _, c in load_cases() if c["id"] in HISTORY_CASE_IDS]
+
+
+def test_the_listed_history_cases_exist():
+    assert {c["id"] for c in HISTORY_CASES} == set(HISTORY_CASE_IDS)
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case", HISTORY_CASES, ids=[c["id"] for c in HISTORY_CASES])
+def test_the_history_cases_against_the_core(case):
+    r = asyncio.run(replay_one(case, interop_driver.make_driver()))
+    assert r.outcome == "pass", r.detail
 
 
 @pytest.mark.interop
@@ -71,12 +85,24 @@ def test_the_native_push_token_cases_against_the_core(case):
     assert r.outcome == "pass", r.detail
 
 
-# The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs
-# listConversations and listContacts, which the core does not serve; its listDevices step is in the core's own tests.
+LEASE_CASES = [c for f, c in load_cases() if f == "leases"]
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case", LEASE_CASES, ids=[c["id"] for c in LEASE_CASES])
+def test_the_offline_lease_cases_against_the_core(case):
+    """The core holds no identities or channels of its own yet (Issue #541): the driver's lease directory gives the
+    world's, so these cases show the lease, its signature, the switches and the keys, not where a name comes from."""
+    r = asyncio.run(replay_one(case, interop_driver.make_driver(), revocation_settle_s=2.0))
+    assert r.outcome == "pass", r.detail
+
+
+# The reader-core cases the core serves today (listDevices, readEvents, listIdentities and the conversation reads). reads-10 also needs
+# listContacts, which the core does not serve; its other steps are in the core's own tests.
 # The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.
-CORE_CASES = ["reads-01", "reads-11", "transport-04", "transport-05", "transport-07",
+CORE_CASES = ["session-01", "transport-01", "reads-01", "reads-02", "reads-05", "reads-06", "reads-07", "reads-08", "reads-09", "reads-11", "transport-04", "transport-05", "transport-07",
               "events-03", "events-04", "events-05", "events-07", "events-08", "events-09",
-              *(f"discovery-{n:02d}" for n in range(1, 14))]
+              *(f"leases-{n:02d}" for n in range(1, 6)), *(f"discovery-{n:02d}" for n in range(1, 14))]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}
 
 
@@ -100,6 +126,43 @@ def test_the_core_replay_fails_a_case_whose_expectation_is_not_met():
     step["expect"]["match"][0]["count"] = 1
     with pytest.raises(AssertionError, match=r"events-09 \[core\] step 26: match .* counts 0, expected 1"):
         asyncio.run(asyncio.wait_for(DriverReplay(case, interop_driver.make_driver()).run(), 60))
+
+
+# ---- the send cases ----
+
+SEND_CASES = [f"send-{n:02d}" for n in range(1, 20)]
+
+
+class SendReplay(DriverReplay):
+    """``DriverReplay`` for the send cases. They capture their ids with ``listIdentities``, ``listContacts`` and
+    ``listChannels``, which the core does not serve: those steps are answered from the driver's directory (what its send
+    ports know), never sent. Every send operation is sent to the core and checked as the case writes it."""
+
+    async def request(self, i: int, step: dict) -> None:
+        op = step["request"]["operation"]
+        if op not in ("listIdentities", "listContacts", "listChannels"):
+            return await super().request(i, step)
+        user_id = self.sub(step["request"]["body"])["caller"]["user_id"]
+        user = next(n for n, a in self.driver.accounts.items() if a == user_id)
+        world = self.driver.world
+        if op == "listIdentities":
+            items = [{"id": f"idn_{n}", "display_name": world["identities"][n]["display_name"]}
+                     for n in world["users"][user].get("identities", [])]
+        else:
+            key, book = ("display_name", 0) if op == "listContacts" else ("name", 1)
+            items = [{"id": k, key: v} for k, v in self.driver.address_book(user)[book].items()]
+        for name, sel in (step.get("capture") or {}).items():
+            self.captures[name] = self.select(i, {"items": items}, sel)
+
+
+def test_the_send_cases_listed_are_all_of_them():
+    assert set(SEND_CASES) == {c["id"] for f, c in READER_CORE.load_cases() if f == "send"}
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case_id", SEND_CASES)
+def test_the_send_cases_against_the_core(case_id):
+    asyncio.run(asyncio.wait_for(SendReplay(BY_ID[case_id], interop_driver.make_driver()).run(), 60))
 
 
 # ---- agent tokens end to end: the facade's token routes and a bearer read, against the core over HTTP ----
@@ -161,6 +224,75 @@ def test_an_agent_token_minted_through_the_token_routes_reads_until_it_is_revoke
                         assert (await agent.get(PREFIX + "/session")).status_code == 401
                     # the session that minted and revoked it is untouched
                     assert (await person.get(PREFIX + "/devices")).status_code == 200
+            feed = app.state.sessions._feed_task
+            if feed is not None:
+                feed.cancel()
+                with __import__("contextlib").suppress(asyncio.CancelledError, Exception):
+                    await feed
+
+    asyncio.run(asyncio.wait_for(go(), 60))
+
+
+@pytest.mark.interop
+def test_the_last_log_events_of_the_core_and_the_facade_are_read_by_an_instance_admin_and_its_admin_token():
+    """dora reads one list of both services' events with her session and with a token of area ``admin``. alice, a token
+    without the area and a token that names a fleet are 403, decided on the core's own tables for the last."""
+    import logging
+
+    import httpx
+    from facade_interop import COOKIE_DOMAIN, SocketTransport
+    from mecon_reader_backend import FacadeConfig, create_app
+    from mecon_reader_backend.admin_events import PATH
+    from mecon_reader_backend.app import COOKIE
+    from mecon_reader_backend.http_core import HttpReaderCore
+    from mecon_reader_backend.http_events import HttpEventCore
+    from mecon_reader_backend.http_lookup import HttpSessionLookup
+    from mecon_reader_backend.http_tokens import HttpTokenCore
+    from mecon_reader_backend.logring import Ring
+    from replay import BASE, PREFIX, READER, SAME_ORIGIN
+    from stub_core import serve
+
+    async def go():
+        driver, ring = interop_driver.make_driver(), Ring()
+        async with driver.case("fleet-roles", READER.worlds["worlds"]["fleet-roles"]) as ep:
+            args = (ep.core_url, str(ep.token_file))
+            app = create_app(HttpSessionLookup(ep.lookup_url, str(ep.token_file), timeout_s=10.0),
+                             HttpReaderCore(*args, timeout_s=5.0, events_margin_s=5.0),
+                             FacadeConfig(reader_origins=ep.reader_origins, lookup_timeout_s=12.0, core_timeout_s=11.0),
+                             token_core=HttpTokenCore(*args, timeout_s=5.0), event_core=HttpEventCore(*args, timeout_s=5.0),
+                             log_ring=ring)
+            async with serve(app) as url:
+                def client(**headers):
+                    return httpx.AsyncClient(transport=SocketTransport(url), base_url=BASE,
+                                             headers={"Origin": SAME_ORIGIN, **headers})
+                async with client() as person, client() as other:
+                    person.cookies.set(COOKIE, await driver.sign_in("dora"), domain=COOKIE_DOMAIN, path="/")
+                    other.cookies.set(COOKIE, await driver.sign_in("alice"), domain=COOKIE_DOMAIN, path="/")
+                    csrf = {"X-CSRF-Token": (await person.get(PREFIX + "/session")).json()["csrf_token"]}
+                    logging.getLogger("mecon_core.jobs.broker").warning("broker lost", extra={"broker": "b1", "device": "dev-x"})
+                    r = logging.LogRecord("mecon_reader_backend.http_core", logging.WARNING, "f", 1, "core slow", (), None)
+                    ring.handle(r)
+
+                    def seen(answer, **more):
+                        assert answer.status_code == 200, answer.text
+                        return {(e["service"], e["msg"]) for e in answer.json()["events"]}
+                    both = {("core", "broker lost"), ("facade", "core slow")}
+                    first = await person.get(PATH)
+                    assert both <= seen(first) and [s["state"] for s in first.json()["sources"]] == ["ok", "ok"]
+                    assert seen(await person.get(PATH, params={"device": "dev-x"})) == {("core", "broker lost")}
+                    assert seen(await person.get(PATH, params={"since": f"{first.json()['next_since']:.6f}"})) == set()
+                    assert (await other.get(PATH)).status_code == 403
+                    fleet = next(iter(await driver.identity.read(
+                        lambda c: c.execute("SELECT fleet_id FROM devices_fleets LIMIT 1").fetchone())))
+                    for areas, extra, status in ((["admin"], {}, 200), (["devices", "events", "fleet"], {}, 403),
+                                                 (["admin"], {"fleet_id": fleet}, 403)):
+                        minted = await person.post("/api/tokens/v1/tokens", headers=csrf, json={
+                            "class": "agent", "label": "ops", "binding": {"areas": areas, "access": "read"}, **extra})
+                        assert minted.status_code == 201, minted.text
+                        async with client(Authorization="Bearer " + minted.json()["secret"]) as agent:
+                            got = await agent.get(PATH)
+                            assert got.status_code == status, (areas, extra, got.text)
+                            assert status != 200 or both <= seen(got)
             feed = app.state.sessions._feed_task
             if feed is not None:
                 feed.cancel()

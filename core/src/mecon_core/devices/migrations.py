@@ -65,7 +65,12 @@ Step 8: an offer to an email address (contracts/device-management/v1, ``dm-offer
   the address never changes either. The step down keeps the offers made to an account; it cannot keep one made to an
   address, which the older schema has no place for.
 
-Step 9: the answer of the account a device is offered to (contracts/reader-core/v1, "Device assignment offers").
+Step 9: ``devices_authority``, one row per device whose Deployment record the Backend has read: its ``state`` and, for a
+provisioned device, the Deployment, the authority epoch and the authority revision it said it holds, and when
+(``seen_at``). Written from the read-back of its enrolment and from its answers to ``deployment.get`` and
+``deployment.authority_update``. No row: never read.
+
+Step 10: the answer of the account a device is offered to (contracts/reader-core/v1, "Device assignment offers").
 - ``devices_offer_answers``: the first answer under each caller's ``Idempotency-Key``, returned again to the same request.
   An offer has at most one. A refusal writes no row, so its key may be used again.
 - An index of the offers by the account they are made to.
@@ -542,6 +547,25 @@ ALTER TABLE devices_offers_old RENAME TO devices_offers;
     ),
     Step(
         9,
+        up=f"""
+CREATE TABLE devices_authority (
+    device_id          TEXT    PRIMARY KEY REFERENCES devices_devices (device_id),
+    state              TEXT    NOT NULL CHECK (state IN ('provisioned', 'none', 'corrupt')),
+    deployment_id      TEXT    CHECK (deployment_id IS NULL OR {_hex('deployment_id', 32)}),
+    authority_epoch    INTEGER CHECK (authority_epoch BETWEEN 1 AND 4294967295),
+    authority_revision INTEGER CHECK (authority_revision BETWEEN 1 AND 4294967295),
+    seen_at            INTEGER NOT NULL,
+    CHECK ((state = 'provisioned') = (deployment_id IS NOT NULL)
+       AND (state = 'provisioned') = (authority_epoch IS NOT NULL)
+       AND (state = 'provisioned') = (authority_revision IS NOT NULL))
+) WITHOUT ROWID;
+""",
+        down="""
+DROP TABLE devices_authority;
+""",
+    ),
+    Step(
+        10,
         up="""
 CREATE TABLE devices_offer_answers (
     account_id  TEXT    NOT NULL REFERENCES identity_accounts (account_id),

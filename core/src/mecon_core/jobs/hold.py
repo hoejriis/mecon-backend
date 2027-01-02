@@ -31,7 +31,11 @@ delivered it first; anything that does not verify, a malformed frame, or a hold 
 and nothing is recorded. ``iface_event`` is acked ``refused: events are not opened yet``: the ``Verifier`` opens no
 event (``device_ports``), as on the broker. ``iface_hello`` is the agent's own unsigned read: it proves nothing, so it is
 acked ``recorded`` once its ``node_key`` (when it carries one) matches the node key the device proved at its enrolment,
-and refused otherwise.
+and refused otherwise. It confirms no reboot: the core asks the device for a signed one over the hold (``returns``).
+
+**The token, at every send.** ``attach`` takes ``live``, which asks whether the socket's token still holds. ``send`` asks
+it before it writes, not only the socket's periodic recheck: a revoked token gets no request in between. A token that no
+longer holds ends the hold (``revoke``); a check that fails sends nothing.
 
 Request bytes, uploads and tokens are never logged.
 """
@@ -59,6 +63,8 @@ HOLD_BROKER = "hold"  # the presence rows' broker name for a device online throu
 ANOTHER_AGENT = "another agent holds this device"
 REVOKED = "connector token revoked"
 POLICY_CLOSE = 1008
+# Why ``send`` refused, when nothing was queued on the socket. ``already_sent`` is not one: those bytes went out.
+HOLD_NEVER_SENT = frozenset(("no_hold", "hold_closed", "hold_busy", "bad_bytes", "token_unchecked"))
 
 
 class Socket(Protocol):
@@ -76,6 +82,7 @@ class _Hold:
     id: str
     device: str
     socket: Socket
+    live: Callable[[], bool] | None = None
     armed: bool = False
     inflight: tuple[str, int] | None = None  # (request id, when it was sent)
     seen_hello: bool = field(default=False)
@@ -83,14 +90,16 @@ class _Hold:
 
 class HoldTransport:
     def __init__(self, verifier: Verifier, clock: Clock, node_key: Callable[[str], str | None],
-                 log: logging.Logger = LOG) -> None:
+                 log: logging.Logger = LOG, *, seen: _Bounded | None = None, lock: threading.RLock | None = None) -> None:
+        """``seen`` and ``lock`` are the broker transport's, so that an answer is handed to the store once whichever
+        transport brought it first; its own without them."""
         self.verifier, self.clock, self.node_key, self.log = verifier, clock, node_key, log
         self.sink: Sink | None = None
-        self.lock = threading.RLock()
+        self.lock = threading.RLock() if lock is None else lock
         self.by_device: dict[str, _Hold] = {}
         self.by_id: dict[str, _Hold] = {}
         self.sent = _Bounded()  # request id -> the bytes sent at its first send
-        self.seen = _Bounded()  # answers handed to the store, by their exact bytes
+        self.seen = _Bounded() if seen is None else seen  # answers handed to the store, by their exact bytes
         self.ids = itertools.count(1)
         self.counts: dict[str, int] = {}
 
@@ -99,15 +108,15 @@ class HoldTransport:
 
     # -- sockets -------------------------------------------------------------------------------------------------------
 
-    def attach(self, device: str, socket: Socket) -> str | None:
-        """A socket accepted for ``device`` with a valid token. Its hold id, or None when another agent holds the
+    def attach(self, device: str, socket: Socket, live: Callable[[], bool] | None = None) -> str | None:
+        """A socket accepted for ``device`` with a valid token, which ``live`` asks for again at every send. Its hold id, or None when another agent holds the
         device: that socket has then been refused and closed."""
         with self.lock:
             if device in self.by_device:
                 taken = True
             else:
                 taken = False
-                hold = _Hold(f"hold_{next(self.ids)}", device, socket)
+                hold = _Hold(f"hold_{next(self.ids)}", device, socket, live)
                 self.by_device[device], self.by_id[hold.id] = hold, hold
         if taken:
             self.count("refused_second_agent")
@@ -156,25 +165,59 @@ class HoldTransport:
         with self.lock:
             return [d for d, h in self.by_device.items() if h.armed]
 
+    def armed(self, device: str) -> bool:
+        with self.lock:
+            hold = self.by_device.get(device)
+            return hold is not None and hold.armed
+
     def route(self, device: str) -> tuple[str | None, str | None]:
-        """(the armed hold a request for the device goes to, None) or (None, ``no_hold``)."""
+        """(the armed hold a request for the device goes to, None) or (None, ``no_hold``), or (None, ``hold_busy``)
+        while the request before it is neither answered nor ``REQ_GAP_S`` old."""
         with self.lock:
             hold = self.by_device.get(device)
             if hold is None or not hold.armed:
                 return None, "no_hold"
+            if self._busy(hold):
+                return None, "hold_busy"
             return hold.id, None
 
+    def _busy(self, hold: _Hold) -> bool:
+        return hold.inflight is not None and int(self.clock()) - hold.inflight[1] < REQ_GAP_S
+
+    def _token_holds(self, device: str) -> str | None:
+        """None when the device's hold may be sent on, else why not. Asked outside the lock: it reads the database."""
+        with self.lock:
+            hold = self.by_device.get(device)
+        if hold is None or not hold.armed:
+            return "no_hold"
+        if hold.live is None:
+            return None
+        try:
+            ok = hold.live()
+        except Exception:  # noqa: BLE001 - not answered: nothing is sent, and a later round asks again
+            self.log.exception("hold %s: the token check before a send failed", hold.id,
+                               extra={"hold": hold.id, "device": device})
+            return "token_unchecked"
+        if not ok:
+            self.revoke(hold.id)
+            return "no_hold"
+        return None
+
     def send(self, device: str, request_id: str, payload: bytes, ack: tuple[str, str], *,
-             retry: bool = False) -> dict:
+             retry: bool = False, hold_id: str | None = None) -> dict:
         """Write one delivery's bytes as an ``iface_req``, or refuse naming why. ``ack`` is what ``Sink.accepted``
-        gets back once the frame is queued on the socket. An explicit retry sends the bytes stored at the first send."""
+        gets back once the frame is queued on the socket. An explicit retry sends the bytes stored at the first send. With
+        ``hold_id`` it goes on that hold or nowhere: a hold that took its place is ``no_hold``."""
+        why = self._token_holds(device)
         with self.lock:
             if request_id in self.sent:
                 if not retry:
                     return {"outcome": "refused", "reason": "already_sent"}
                 payload = self.sent.d[request_id]
+            if why is not None:
+                return {"outcome": "refused", "reason": why}
             hold = self.by_device.get(device)
-            if hold is None or not hold.armed:
+            if hold is None or not hold.armed or hold_id not in (None, hold.id):
                 return {"outcome": "refused", "reason": "no_hold"}
             try:
                 wire = payload.decode("utf-8")
@@ -182,13 +225,12 @@ class HoldTransport:
                 return {"outcome": "refused", "reason": "bad_bytes"}
             if len(payload) > WIRE_MAX or "\r" in wire or "\n" in wire:
                 return {"outcome": "refused", "reason": "bad_bytes"}
-            now = int(self.clock())
-            if hold.inflight is not None and now - hold.inflight[1] < REQ_GAP_S:
+            if self._busy(hold):
                 return {"outcome": "refused", "reason": "hold_busy"}
             frame = json.dumps({"type": "iface_req", "id": request_id, "wire": wire})
             if not hold.socket.send_text(frame):
                 return {"outcome": "refused", "reason": "hold_closed"}
-            hold.inflight = (request_id, now)
+            hold.inflight = (request_id, int(self.clock()))
             self.sent.add(request_id, payload)
         if self.sink is not None:
             self.sink.accepted(ack)

@@ -21,12 +21,14 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from .bodies import scalar_values_only
+from .bodies import MAX_BODY_BYTES, BodyTooLarge, read_body, scalar_values_only
 from . import validation as v
-from .ports import (Caller, CoreError, Denied, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
-                    SessionLookup, TokenCore, CoverageCore, NativePushCore)
+from .ports import (Caller, CoreError, Denied, EventCore, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
+                    SessionLookup, TokenCore, CoverageCore, NativePushCore, OperatorReadsCore)
+from .logring import Ring
 from .sessions import SessionResolver
 from .sse import event_stream
+from .version import build_info, version_route
 
 log = logging.getLogger("mecon_reader_backend")
 
@@ -80,6 +82,7 @@ DECLARED: dict[str, frozenset[int]] = {
     "updatePushPreferences": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
     "registerNativePush": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
     "deregisterNativePush": frozenset({204, 401, 403, 404, 422, 429, 503}),
+    "submitDiagnostics": frozenset({202, 401, 403, 404, 413, 422, 429, 503}),
     "createReport": frozenset({200, 201, 401, 403, 404, 422, 429, 503}),
     "listAssignmentOffers": frozenset({200, 401, 404, 429, 503}),
     "acceptAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
@@ -113,6 +116,7 @@ class FacadeConfig:
     lookup_cache_max: int = 10_000
     lookup_timeout_s: float = 2.0
     core_timeout_s: float = 10.0
+    max_body_bytes: int = MAX_BODY_BYTES  # a larger request body is refused with 413 (Issue #486)
     feed_down_close_s: float = 30.0  # open streams close once the revocation feed is down this long
     feed_retry_s: float = 1.0
     cookie_secure: bool = True  # off only with test_mode: create_app refuses it otherwise
@@ -144,6 +148,11 @@ class Refusal(Exception):
         self.status, self.code, self.message, self.retryable = status, code, message, retryable
         self.extra = extra or {}  # further members of the Error body (a send refusal's `budget`, `used_bytes`)
         self.clear_cookie, self.headers = clear_cookie, headers or {}
+
+
+def body_too_large() -> Refusal:
+    """Any operation's answer to a body over the bound, as the proxy in front gives one: 413, and nothing was done."""
+    return Refusal(413, "body_too_large", "the request body is too large")
 
 
 def _base_headers() -> dict[str, str]:
@@ -300,10 +309,14 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                observation_scope: ObservationScope | None = None,
                reception_store: ReceptionStore | None = None,
                token_core: TokenCore | None = None,
+               operator_reads_core: OperatorReadsCore | None = None,
                coverage_core: CoverageCore | None = None,
-               native_push_core: NativePushCore | None = None) -> Starlette:
+               native_push_core: NativePushCore | None = None,
+               event_core: EventCore | None = None, log_ring: Ring | None = None) -> Starlette:
     """The Reader API app. Given both observation ports it also serves contracts/observations/v1; given a token core,
-    the access-token routes of contracts/access-tokens/v1."""
+    the access-token routes of contracts/access-tokens/v1; given an event core and this process's log ring, readEvents of
+    contracts/admin-api/v1. `operator_reads_core` mounts the job, enrolment and broker status reads
+    (`operator_reads.py`)."""
     cfg = config or FacadeConfig()
     if not cfg.cookie_secure and not cfg.test_mode:
         raise ValueError("cookie_secure is off outside test mode: the session cookie must be Secure")
@@ -355,7 +368,9 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         return answer
 
     async def json_body(request: Request) -> Any:
-        raw = await request.body()
+        return parsed(await read_body(request, cfg.max_body_bytes))
+
+    def parsed(raw: bytes) -> Any:
         try:
             return scalar_values_only(json.loads(raw))
         except (ValueError, UnicodeDecodeError):
@@ -401,6 +416,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                 if is_bearer(request):
                     r.clear_cookie = False  # a bearer has no cookie: nothing is cleared for it
                 return error_response(rid, r)
+            except BodyTooLarge:
+                return error_response(rid, body_too_large())
             except v.Invalid as e:
                 return error_response(rid, Refusal(422, "invalid", f"request failed validation at {e.where}"))
             except Exception:  # noqa: BLE001
@@ -466,6 +483,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
 
     # ---- session ----
 
+    build = build_info()
+
     async def get_health(request: Request) -> Response:
         try:
             h = await asyncio.wait_for(core.health(), cfg.core_timeout_s)
@@ -480,6 +499,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         lookup_state = getattr(lookup, "health_state", None)
         if isinstance(lookup_state, str):
             body["session_lookup"] = lookup_state if lookup_state in ("unknown", "ok") else "unavailable"
+        # `commit` is the core's; this is the facade's own build, which a proxy that forwards only the API still shows.
+        body["facade_commit"] = build["commit"]
         return ok(body)
 
     async def start_login(request: Request) -> Response:
@@ -559,11 +580,10 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         media = request.headers.get("content-type", "").split(";")[0].strip().lower()
         if media != "application/x-www-form-urlencoded":
             return None
-        raw = bytearray()
-        async for chunk in request.stream():
-            raw.extend(chunk)
-            if len(raw) > LINK_FORM_MAX_BYTES:
-                return None
+        try:
+            raw = await read_body(request, LINK_FORM_MAX_BYTES)
+        except BodyTooLarge:
+            return None
         try:
             pairs = parse_qsl(raw.decode("ascii"), keep_blank_values=True, strict_parsing=True,
                               max_num_fields=4)
@@ -777,8 +797,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         c = await authenticate(request, "write")
         require_contact_channel_writes(c)
         chid = v.opaque_id(request.path_params["channel_id"], "path.channel_id")
-        raw = await request.body()
-        asked = v.channel_invite_request(await json_body(request)) if raw else None  # the body is optional
+        raw = await read_body(request, cfg.max_body_bytes)
+        asked = v.channel_invite_request(parsed(raw)) if raw else None  # the body is optional
         return ok(await call_core("createChannelInvite", core.create_channel_invite(c, chid, asked)), 201)
 
     async def get_device_write(request: Request) -> Response:
@@ -866,6 +886,14 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         await call_core("deregisterNativePush", npc.deregister(c, body))
         return Response(status_code=204)
 
+    # ---- app diagnostics ----
+    # The contract lets a Backend that does not store diagnostics answer 404 `not_found` after the session. The facade
+    # does so until the core stores them (Issue #441); the body is not read.
+
+    async def submit_diagnostics(request: Request) -> Response:
+        await authenticate(request, "write")
+        raise Refusal(404, "not_found", "diagnostics are not served")
+
     # ---- native coverage credentials ----
     # Served only while the session's lookup says `capabilities.coverage_sources` is `available` (and a core is wired);
     # otherwise 404 `not_found` after the session, before anything else is read. The core judges the rest in the
@@ -879,7 +907,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         return coverage_core
 
     async def lenient_body(request: Request) -> Any:
-        raw = await request.body()
+        raw = await read_body(request, cfg.max_body_bytes)
         try:
             return scalar_values_only(json.loads(raw))
         except (ValueError, UnicodeDecodeError, RecursionError):
@@ -982,7 +1010,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
 
     async def create_lease(request: Request) -> Response:
         c = await authenticate(request, "write")
-        if await request.body():
+        if await read_body(request, cfg.max_body_bytes):
             raise Refusal(422, "invalid", "a lease request has no body")
         return ok(await call_core("createLease", core.create_lease(c)))
 
@@ -1031,6 +1059,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/push/preferences", "PATCH", "updatePushPreferences", update_push_preferences),
         ("/push/native", "PUT", "registerNativePush", register_native_push),
         ("/push/native", "DELETE", "deregisterNativePush", deregister_native_push),
+        ("/diagnostics", "POST", "submitDiagnostics", submit_diagnostics),
         ("/assignment-offers", "GET", "listAssignmentOffers", not_served("read", "device assignment offers")),
         ("/assignment-offers/{offer_id}/accept", "POST", "acceptAssignmentOffer", not_served("write", "device assignment offers")),
         ("/assignment-offers/{offer_id}/decline", "POST", "declineAssignmentOffer", not_served("write", "device assignment offers")),
@@ -1061,6 +1090,19 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         from . import tokens
 
         routes += tokens.token_routes(authenticate, token_core, core_timeout_s=cfg.core_timeout_s)
+    token_end = len(routes)
+
+    if operator_reads_core is not None:
+        from . import operator_reads
+
+        routes += operator_reads.operator_read_routes(authenticate, operator_reads_core,
+                                                      core_timeout_s=cfg.core_timeout_s)
+    if (event_core is None) != (log_ring is None):
+        raise ValueError("the log events need both: an EventCore and this process's log ring")
+    if event_core is not None and log_ring is not None:
+        from . import admin_events
+
+        routes += admin_events.event_routes(authenticate, event_core, log_ring, core_timeout_s=cfg.core_timeout_s)
 
     if cfg.endpoint_discovery:
         from . import endpoint_discovery as discovery
@@ -1068,6 +1110,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         routes += discovery.discovery_routes(sessions, core, core_timeout_s=cfg.core_timeout_s,
                                              rate_per_min=cfg.identity_rate_per_min, address_of=address_of)
         routes += discovery.exchange_routes(authenticate, core, cookie_secure=cfg.cookie_secure,
+                                            max_body_bytes=cfg.max_body_bytes,
                                             core_timeout_s=cfg.core_timeout_s, address_of=address_of)
 
     async def not_found(request: Request, exc: Exception) -> Response:
@@ -1075,7 +1118,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         code = "not_found" if status == 404 else "invalid"
         return error_response("req_" + secrets.token_hex(8), Refusal(status, code, "no such operation"))
 
-    app = Starlette(routes=routes, exception_handlers={404: not_found, 405: not_found})
+    app = Starlette(routes=[*routes, version_route(build)], exception_handlers={404: not_found, 405: not_found})
     app.state.sessions = sessions
     app.state.config = cfg
     app.state.operations = operations
@@ -1084,5 +1127,5 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                                             for r in routes[len(table):len(table) + observation_count]}
     if token_core is not None:
         app.state.token_operations = {r.name: (next(iter(r.methods - {"HEAD"})), r.path)
-                                      for r in routes[len(table) + observation_count:]}
+                                      for r in routes[len(table) + observation_count:token_end]}
     return app

@@ -15,6 +15,8 @@ Step 2: revocation and rotation (join-recovery draft.2: ``jr-authset-revoked-lim
 - ``federation_revoked``: the revocation register, every manager ever revoked, kept whole and in the order of
   revocation (``position``): its id, its public key, when, and the set revision that revoked it. A set carries the
   newest 16; a key in the register is never admitted again. A row is never changed or removed.
+- ``federation_root_links`` (step 4): the same rotation as the endpoint catalogue's chain link, signed by the old root in
+  the transaction that replaces it, because nobody can sign it later. A rotation made before step 4 has none.
 - ``federation_root_chain``: one rotation statement per rotation, by the epoch it leads to: the old and the new root
   public keys (the statement text does not carry the old one), the exact statement text and the old root's signature.
   A row is never changed or removed.
@@ -139,6 +141,24 @@ BEGIN SELECT RAISE(ABORT, 'the marker of an imported Deployment is never removed
 DROP TRIGGER federation_deployment_given_kept;
 DROP TRIGGER federation_deployment_given_fixed;
 DROP TABLE federation_deployment_given;
+""",
+    ),
+    Step(
+        4,
+        up="""
+CREATE TABLE federation_root_links (
+    epoch      INTEGER PRIMARY KEY REFERENCES federation_root_chain (epoch),
+    signature  TEXT    NOT NULL CHECK (length(signature) = 86 AND signature NOT GLOB '*[^A-Za-z0-9_-]*')
+);
+CREATE TRIGGER federation_root_links_fixed BEFORE UPDATE ON federation_root_links
+BEGIN SELECT RAISE(ABORT, 'a root chain link never changes'); END;
+CREATE TRIGGER federation_root_links_kept BEFORE DELETE ON federation_root_links
+BEGIN SELECT RAISE(ABORT, 'a root chain link is never removed'); END;
+""",
+        down="""
+DROP TRIGGER federation_root_links_kept;
+DROP TRIGGER federation_root_links_fixed;
+DROP TABLE federation_root_links;
 """,
     ),
 )

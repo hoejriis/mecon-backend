@@ -6,6 +6,7 @@
 #   - without a config file it refuses to serve and refuses --check-config;
 #   - with the example config (its data directory moved to a fresh temporary one, loopback only) --check-config passes;
 #   - it serves /healthz ok and /readyz ready, and `status` names an instance id;
+#   - /version names the build from the environment, and scripts/smoke.sh --commit passes on it and fails on another;
 #   - after a stop and a start on the same data directory the instance id is the same;
 #   - `check`, `backup` and `restore-check` of that backup pass.
 #
@@ -38,6 +39,9 @@ grep -q "^data_dir = \"$t/data\"\$" "$t/config.toml" && grep -q '^host = "127.0.
 export MECON_CORE_CONFIG="$t/config.toml"
 "$py" -m mecon_core --check-config
 
+# What the image build stamps (core/Dockerfile).
+export VERSION=9.9.9 REVISION=0123456789abcdef BUILT_AT=2026-01-02T03:04:05Z
+
 start() {
   "$py" -m mecon_core serve > "$t/core.log" 2>&1 &
   pid=$!
@@ -61,6 +65,12 @@ instance() { "$py" -m mecon_core status | "$py" -c 'import json,sys; print(json.
 start
 get "http://127.0.0.1:$port/readyz" | grep -q '"status":"ready"'
 get "http://127.0.0.1:$port/healthz" | grep -q '"status":"ok"'
+get "http://127.0.0.1:$port/version" | grep -qF '"version":"9.9.9","commit":"0123456789abcdef","built_at":"2026-01-02T03:04:05Z"'
+SMOKE_CORE_URL="http://127.0.0.1:$port" "$repo/scripts/smoke.sh" --no-reader --commit 0123456789
+if SMOKE_CORE_URL="http://127.0.0.1:$port" "$repo/scripts/smoke.sh" --no-reader --commit fedcba9876 > "$t/smoke.out"; then
+  echo "smoke.sh passed a core of another commit" >&2; exit 1
+fi
+grep -q '^smoke: FAIL core-version: ' "$t/smoke.out"
 first=$(instance)
 test -n "$first"
 

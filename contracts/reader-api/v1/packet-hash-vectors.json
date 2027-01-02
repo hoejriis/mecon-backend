@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.28",
+  "contract": "mecon-reader-api/1",
   "synthetic": true,
   "description": "Golden vectors for the packet hash of a received packet (Message.packet_hash). Each packet is made up: no real key, node or message. The hash is SHA-256 over the payload type as one byte, then, only when the payload type is 9 (TRACE), the path length as one byte, then the payload bytes; the first 8 bytes of the digest as 16 uppercase hex digits. payload_type is the packet header's payload-type field (0 to 15). payload_hex is the payload only: not the header, the transport codes or the path. path_len is present exactly for a TRACE packet.",
   "vectors": [

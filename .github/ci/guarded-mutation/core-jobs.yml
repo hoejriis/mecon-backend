@@ -1,0 +1,185 @@
+# The guarded mutants of one mutation script; the rules and the form are in README.md here.
+version: 1
+component: core
+path: core/scripts/mutation-jobs.py
+kind: python
+guarded:
+  - group: redelivery-send-safety
+    ids: [d1-d2, d4-d8]
+    reason: "irreversible device operations: a signed request is re-sent only as a transport retry, never after an answer that may mean it ran"
+  - group: unknown-outcome
+    ids: [u1-u6]
+    reason: "irreversible device operations: unknown is never failed and never sent again"
+  - group: late-and-forged-answers
+    ids: [l1-l7]
+    reason: "signature and irreversible: a forged or late answer never moves a terminal job"
+  - group: lease
+    ids: [r1-r5]
+    reason: "irreversible device operations: a lease void after a restart, a lapsed lease delivers nothing"
+  - group: authority-and-reads
+    ids: [a1-a9]
+    reason: "authority: re-check before create, signing and delivery; reads and cancels only by the creator"
+  - group: idempotency
+    ids: [i1, i2]
+    reason: "irreversible: a conflicting key reuse is not replayed, keys are per caller"
+  - group: schema-guards
+    ids: [s1-s5]
+    reason: "signature and immutability: attempt bytes, delivery count, transition table, terminal jobs"
+  - group: route-safety
+    ids: [t1, t3-t5, t14, t18-t19, t27, t30]
+    reason: "authority and irreversible: no second route while a delivery is open, same bytes on a route change, eligible gateways and bridges only"
+  - group: origin-authority
+    ids: [o1-o7]
+    reason: "authority and irreversible: a gateway no longer authorised is not chosen; origin choice, native ACK handling and send lifetime decide whether a message goes out twice"
+  - group: device-ports-authority
+    ids: [p1-p8, p15]
+    reason: "authority: who has a right on the device, blocked or revoked devices, fleet read live"
+  - group: broker-send-safety
+    ids: [b3, b4, b5, b7, b13]
+    reason: "irreversible device operations: a request is never retained, re-sent by itself or sent to every broker"
+  - group: hold-authority-and-resend
+    ids: [hd1, hd2, hd4-hd6, hd8]
+    reason: "authority and irreversible: one agent per hold, no resend without explicit retry, a revoked hold is closed"
+  - group: hold-delivery-send-safety
+    ids: [hw1-hw24]
+    reason: "irreversible device operations and authority: a request goes out and is repeated on one transport only, a refusal before sending never makes it unknown, one that may have left is never sent again, and a revoked token gets nothing over an open hold"
+  - group: relay-delivery
+    ids: [rf1-rf14, rf16-rf21]
+    reason: "send safety and authority: only an eligible gateway of the device's fleet carries a relayable job, with the stored bytes in one signed request per delivery; only that gateway's answer is read, never as the device's, and nothing that may have been transmitted is sent again"
+  - group: reboot-return
+    ids: [rb1-rb15]
+    reason: "authority and irreversible device operations: only the job's own device's signed hello, asked for after its acknowledgement and from a later start, confirms a reboot, nothing is asked of a revoked device, and the schema holds both"
+  - group: hold-socket-auth
+    ids: [hs1-hs7]
+    reason: "auth: bridge token on the hold socket, no agent or revoked token, recheck revokes an open socket"
+  - group: cancel-ordering
+    ids: [c1-c3]
+    reason: "irreversible: whether a running device operation is stopped by a cancel after delivery"
+  - group: route-send-safety
+    ids: [t2, t6-t7, t9, t12, t26]
+    reason: "irreversible: a relay answer is not a device result, a non-relayable op is never relayed, only eligible gateways relay and a refusing one is not asked again, transport acceptance is recorded once and after signing"
+  - group: broker-send-detail
+    ids: [b2, b10, bl1, h1, h4]
+    reason: "irreversible: a lost broker session is told and retried, the broker acceptance is not a device answer, a request goes to the broker the device is online on, a duplicate envelope or a refused handover never sends again or with new bytes"
+  - group: dm-authority
+    ids: [dm-m*]
+    reason: "authority: the caller's right on the device is re-checked at apply, the assigned user does not change it, jobs are read, listed and cancelled by their creator only, a demoted creator sees no result"
+  - group: dm-idempotency
+    ids: [dm-i*]
+    reason: "irreversible device operations: an apply is made once per preview; a key is per caller and never replays another preview's answer"
+  - group: dm-apply-safety
+    ids: [dm-e4, dm-e5, dm-e6, dm-e7, dm-e8, dm-e9, dm-e10, dm-e11, dm-e12, dm-e13]
+    reason: "irreversible device operations: a stale preview, a missing or foreign confirmation, an unadvertised or unsupported operation and ended credentials never reach the device"
+  - group: dm-cancel-and-owner
+    ids: [dm-c1, dm-c2, dm-c4, dm-c8]
+    reason: "irreversible and authority: a sent job is not cancelled as if unsent, no cancel goes to a device whose credentials ended, the store's job is cancelled, the job is made for the caller"
+  - group: dm-schema-guards
+    ids: [dm-s*]
+    reason: "immutability: a consumed preview, its token, an apply's first answer, a job's operation and its audit mark never change back"
+  - group: dm-write-only-arguments
+    ids: [dm-w*]
+    reason: "secret handling: a write-only argument is never returned by a read, kept out of the log, and an unclassified argument is refused, not shown"
+  - group: dm-write-only-removal
+    ids: [dm-k*]
+    reason: "secret handling and destructive: a write-only value is removed from every stored copy when its job closes or its preview ends, an open job keeps it for delivery, a plain argument and the first answer stay"
+  - group: authority-update-outcome
+    ids: [au3, au4, au14, au22, au24-au28, au31-au33, au35, au38, au42, au46]
+    reason: "irreversible device operations: an answer that proves nothing is never read as nothing ran, and one of another op, request or device is not applied"
+  - group: authority-update-authority
+    ids: [au1, au2, au5, au7, au12, au13, au15, au16, au19, au20, au34, au36, au37, au44]
+    reason: "authority and signature: only the Backend makes the op, for a device it may act on, with the signed bytes unchanged and never relayed; the schema lets no other op go unnumbered"
+  - group: dl-lifecycle-order
+    ids: [dl-r1, dl-r2, dl-a1, dl-a2]
+    reason: "authority and irreversible: a replay of a removal, revocation or report of loss is answered before the right is checked again, a key used for another preview is a conflict, ended credentials are never revoked or reported lost again"
+  - group: dl-lifecycle-cascade
+    ids: [dl-c1, dl-c2, dl-c3, dl-c4, dl-c5, dl-c6, dl-d1, dl-d2, dl-d3, dl-d4, dl-d5, dl-d6, dl-d7, dl-d8, dl-d9, dl-d10, dl-u1, dl-u2, dl-u3, dl-b1]
+    reason: "destructive and irreversible: the device's open jobs, tokens, assignment and broker login end with its credentials, a removal and only a removal takes it out of its fleet, a report of loss is lost, the change is made once, whole or not at all"
+  - group: dl-removed-device-in-no-answer
+    ids: [dl-v1, dl-v2, dl-v3, dl-v4, dl-v5, dl-b2]
+    reason: "authority: a removed device is in no principals view and no read, and nothing a revoked device says is opened or recorded"
+  - group: of-offer-authority
+    ids: [of-a1, of-a2, of-a3, of-a4, of-a5, of-a6, of-a7, of-a8]
+    reason: "authority: a device is offered only to an account that could be assigned it, checked again at the apply, and only a Fleet Owner reads its offers"
+  - group: of-one-pending-offer
+    ids: [of-p1, of-p2, of-p3, of-p4, of-p5, of-p6, of-t1, of-t2, of-t3, of-t4]
+    reason: "authority: one account at a time can take a device: one pending offer, an older one withdrawn only by a preview that named it and audited, an offer ended by the clock"
+  - group: of-offer-once-and-final
+    ids: [of-s1, of-s2, of-s3, of-u1, of-u2, of-u3, of-b1]
+    reason: "irreversible: an offer is made once with its audit or not at all, a closed one is final and never deleted, and it never asks for the removal of the broker login of a device in use"
+  - group: oa-offer-to-address
+    ids: [oa-l1, oa-l2, oa-l3, oa-l4, oa-l5, oa-l6, oa-i1, oa-i2, oa-i3, oa-i4, oa-i5, oa-n1, oa-n2, oa-n3, oa-s1, oa-s2]
+    reason: "authority and disclosure: a Fleet Owner never learns whether an address has an account, and an offer invites only an address with no account, as a user, once per apply that committed and within the caps"
+  - group: ow-offer-withdrawal
+    ids: [ow-a1, ow-a2, ow-a3, ow-a4, ow-u1, ow-u2]
+    reason: "authority: a Fleet Owner withdraws only a pending offer of the device they own, checked again at the apply, and it is audited"
+  - group: oe-offer-ends-with-device
+    ids: [oe-w1, oe-w2, oe-w3]
+    reason: "authority: the end of a device's credentials withdraws its pending offer, audited, so that nobody can take the device by it"
+  - group: mv-move-authority
+    ids: [mv-a1, mv-a2, mv-a3, mv-a4, mv-r1, mv-r2, mv-r3, mv-r4, mv-r5, mv-r6, mv-r8, mv-r9, mv-w1]
+    reason: "authority: a device moves only between fleets the caller owns, with nothing open on it and only an assignee who may hold it there, checked again at the apply, and nobody can take it by an offer of the fleet it left"
+  - group: mv-move-audited
+    ids: [mv-u1, mv-u2, mv-u3, mv-s1]
+    reason: "authority: a move is in the audit of both fleets and raises the device's revision, so that a preview made before it is stale"
+unsure:
+  - group: dl-lifecycle-request-form
+    ids: [dl-a3, mv-r7]
+    reason: "the request names no member beyond its operation, and a move another fleet: input validation (a 422), not a guard on the device"
+  - group: expiry
+    ids: [e1, e2]
+    reason: "expiry of dispatched and undelivered jobs"
+  - group: route-detail
+    ids: [t8, t10, t11, t20-t22, t25, t28, t29, t31, t35, t36]
+    reason: "relay routing details, deadlines and budgets; some bear on send safety; the auth and send-safety ids moved to route-send-safety"
+  - group: store-wiring
+    ids: [q1-q6]
+    reason: "the store's use of the route rules; wiring"
+  - group: ports-presence
+    ids: [p9-p14, p16]
+    reason: "presence and status ordering of devices"
+  - group: dm-expiry-and-audit
+    ids: [dm-e1, dm-e2, dm-e3, dm-c3, dm-c5, dm-c6, dm-c7]
+    reason: "preview and job lifetimes and the audit entries of cancels and expiries; they bear on traceability, not on what reaches the device"
+  - group: relay-waits
+    ids: [rf15]
+    reason: "how long a busy gateway that names no wait is left alone; its hourly budget bounds it"
+  - group: reboot-view
+    ids: [rb16, rb17]
+    reason: "what a confirmed reboot shows and the device's revision after it; nothing reaches a device by them"
+  - group: broker-detail
+    ids: [b1, b6, b9, b15, x1, x2]
+    reason: "broker transport accounting and handover after refusal; some bear on send safety; the auth and send-safety ids moved to broker-send-detail"
+  - group: hold-detail
+    ids: [hd3, hd7, hd10-hd13, hs9-hs11]
+    reason: "hold frames and socket handling"
+  - group: redelivery-cadence
+    ids: [d3]
+    reason: "the 60 s cadence of a transport retry; timing, the no-resend-after-answer rules stay guarded"
+  - group: route-bookkeeping
+    ids: [t13, t15-t16, t23-t24, t32-t34]
+    reason: "relay availability and transport-acceptance bookkeeping; routing detail, the relay-answer and eligibility rules stay guarded"
+  - group: route-self-relay
+    ids: [t17]
+    reason: "the target as its own relay; routing choice"
+  - group: cancel-ordering-detail
+    ids: [c4-c5]
+    reason: "second cancel and cancel behind a status read; request ordering"
+  - group: broker-accounting
+    ids: [b8, b11-b12, b14, h2-h3]
+    reason: "broker choice, delivery counting, acceptance timing and settle labels; transport accounting"
+  - group: hold-token-touch
+    ids: [hs8]
+    reason: "token touched on accept; last-use bookkeeping"
+  - group: an-offer-answer-authority
+    ids: [an-a1, an-a2, an-a3, an-a4, an-a5, an-s1, an-s2, an-s3, an-s4]
+    reason: "authority: only the account a device is offered to sees and answers the offer, only while it is open, and no agent token does"
+  - group: an-offer-answer-once
+    ids: [an-k1, an-k2, an-k3, an-k4, an-u1, an-u2, an-m1]
+    reason: "authority: one answer per offer, audited, repeated only to the same caller for the same request"
+  - group: an-offer-capability-truth
+    ids: [an-c1, an-c2]
+    reason: "authority: the lookup never promises an accept the core cannot make, and a facade that does not know the capability is not sent it"
+not_guarded:
+  - group: authority-update-detail
+    ids: [au6, au8-au11, au18, au21, au23, au29, au30, au39, au40, au43, au45, au47-au52]
+    reason: "shape and counting: a number the op does not need, one record per answer, the window of 8 statements the device enforces too, no status read, a busy that ends the job early; when a job is repeated, how many a round makes and what the record misses, where the device refuses or ignores a set it does not need"

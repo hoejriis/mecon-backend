@@ -293,14 +293,16 @@ class Core:
     def backup(self, out_dir: str) -> str:
         """``mecon-core backup``: every file, and with ``[deployment]`` the root sealed to the recovery key
         (``jr-backup-root-seal``). A root key file that fails its checks, or a root that is not the Deployment's
-        current one, fails the backup: a peer that holds the root never makes a backup without it."""
+        current one, fails the backup: a peer that holds the root never makes a backup without it. So does a data
+        directory that holds a Deployment while the config has no ``[deployment]``: its backup could move no device
+        in a recovery (``root_not_held``). A core with no Deployment has no root to seal."""
         return B.backup({f: self.path(f) for f in self.files}, out_dir,
                         busy_timeout_ms=self.cfg.busy_timeout_ms, clock=self.clock, sealed_root=self._sealed_root())
 
     def _sealed_root(self) -> bytes | None:
         cfg = self.cfg.deployment
         if cfg is None:
-            return None
+            return self._no_root_to_seal()
         try:
             root = federation.load_root_key(cfg.root_key_file)
         except ConfigError as e:
@@ -314,6 +316,19 @@ class Core:
             raise B.BackupFailed(f"the root cannot be sealed: {e}") from None
         except sqlite3.DatabaseError as e:
             raise B.BackupFailed(f"the root cannot be sealed: {e}") from None
+
+    def _no_root_to_seal(self) -> None:
+        """Without ``[deployment]``: refuse when the data directory holds a Deployment whose root could be sealed. An
+        imported one is copied as with ``[deployment]``: no seal can be made for it either way. Below step 3 the
+        database cannot say which it is, and it is copied."""
+        file = federation.MODULE.file
+        if not os.path.exists(self.path(file)):
+            return
+        with self.read(file) as c:
+            row = federation.deployment_row(c) if M.current(c, federation.MODULE.name) >= 3 else None
+        if row is not None and not row["id_given"]:
+            raise B.BackupFailed("root_not_held: the data directory holds a Deployment and the config has no "
+                                 "[deployment] section, so the root cannot be sealed into the backup")
 
 
 def write_probe(now: int) -> Callable[[sqlite3.Connection], None]:

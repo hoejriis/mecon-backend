@@ -43,7 +43,7 @@ LIST = "listFleets"
 ACCOUNTS = "listFleetAccounts"
 CAPABILITIES = "getCapabilities"
 
-CONTRACT = "mecon-device-management/1.0.0-draft.19"
+CONTRACT = "mecon-device-management/1.0.0-draft.20"
 HEALTH_EVERY_DEFAULT_S = 86400  # no fleet has a policy of its own yet: every fleet is shown with the default
 PRINCIPALS = ("assigned_user", "enrolee", "fleet_owner", "instance_admin")
 FEATURES = ("enrolment", "assignment", "firmware_update", "health_read", "diagnostics_read", "log_read", "downgrade")

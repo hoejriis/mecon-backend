@@ -275,7 +275,7 @@ def test_the_step_down_and_up_again_keeps_the_offers_to_accounts_and_every_rule(
     w.apply(w.owner, w.preview(w.owner, w.d2, "device.offer", account_id=w.member)[1], key="k-1")
     made(w, NEW, "k-2")
     before = w.rows("SELECT * FROM sqlite_master WHERE tbl_name = 'devices_offers' ORDER BY name")
-    assert migr.down(w.c, DEVICES, 7) == [9, 8]
+    assert migr.down(w.c, DEVICES, 7) == [10, 9, 8]
     assert w.rows("SELECT seq, state FROM devices_offers") == [(1, "withdrawn")]
     with pytest.raises(sqlite3.IntegrityError, match="offer_closed"):
         w.c.execute("UPDATE devices_offers SET state = 'expired'")

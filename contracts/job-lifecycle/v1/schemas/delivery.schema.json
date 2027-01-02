@@ -32,7 +32,7 @@
     },
     "op": {
       "type": "string",
-      "pattern": "^[a-z]+\\.[a-z]+$"
+      "pattern": "^[a-z]+\\.[a-z_]+$"
     },
     "job_number": {
       "type": [

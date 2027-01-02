@@ -19,6 +19,7 @@ port = 8080
 
 # [log]
 # level = "info"                 # debug, info, warn or error; one JSON line per event on stderr
+# ring_events = 2000             # how many of the newest events are kept in memory for the Instance Admin to read
 
 # Sign-in (core/README.md, "Identity"). Without this table the core serves no identity route.
 # [identity]
@@ -39,6 +40,15 @@ port = 8080
 # and the routes answer 404; with `enabled = false` it is reported `unavailable`. Needs [identity].
 # [coverage_sources]
 # enabled = true
+
+# Native push (core/README.md, "The native push sender"): a content-free APNs push to the app for a new message. Without this
+# table, or with `enabled = false`, nothing is queued or sent. Needs [identity].
+# [native_push]
+# enabled = true
+# app_ids = ["org.example.reader"]                 # the app's own bundle ids; no other registration is pushed to
+# key_file = "/run/secrets/apns-key"               # the APNs provider key (.p8), mode 600
+# key_id_file = "/run/secrets/apns-key-id"         # its key id, 10 characters, mode 600
+# team_id_file = "/run/secrets/apns-team-id"       # the team id, 10 characters, mode 600
 
 # The jobs module's broker worker (core/README.md, "The broker transport"). Without this table no broker is attached.
 # It needs [signer] below: without it a core with [broker] refuses to start and says why.
@@ -95,6 +105,11 @@ port = 8080
 # broker_role = "primary"               # optional ("primary")
 # broker_fingerprint = "<the broker CA's fingerprint>"   # exactly one of broker_fingerprint and broker_ca
 # broker_ca = "<base64 DER, at most 1920 characters>"
+
+# The device-management job operations (preview, apply, read, list and cancel; core/README.md, "Delivery over a hold or a
+# broker"). Without this table their routes answer 404. Needs [identity] and [broker].
+# [device_jobs]
+# peer_id = "peer-a"                    # this peer on the jobs it owns; the same as enrolment.peer_id when both are set
 
 # Identity custody (core/README.md, "Identity custody"): a delegated Companion identity key kept sealed at rest, and the
 # acceptance of a Companion's export. Needs [endpoints] (the export is sealed to its instance key) and [deployment].

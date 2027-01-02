@@ -101,6 +101,19 @@ const MUTANTS = [
   M('v22', 'a handover need not carry the stored bytes', V, ' || o.bytes !== j.bytes', ''),
   M('v23', 'a changed job number is not caught', V, ' || q.job_number !== j.job_number', ''),
   M('v24', 'nothing_ran without proof is not caught', V, 'if (!a || !(NOTHING_RAN.includes(a.status)', 'if (false && !(NOTHING_RAN.includes(a.status)'),
+  // the un-numbered op (README section 1.1)
+  M('u1', 'an un-numbered answer is matched by request id alone', R, "return same && result.op === target.command?.op && (result.job_number ?? null) === null;", 'return same && (result.job_number ?? null) === null;'),
+  M('u2', 'an un-numbered answer may carry a job number', R, "return same && result.op === target.command?.op && (result.job_number ?? null) === null;", 'return same && result.op === target.command?.op;'),
+  M('u3', 'the same un-numbered answer is applied twice', R, "if (att.job_number === null && d.device_answered !== null && d.device_answered.status !== 'busy') return { applied: false };\n", ''),
+  M('u4', 'a busy un-numbered answer is final', R, "d.device_answered.status !== 'busy') return { applied: false };", 'true) return { applied: false };'),
+  M('u5', 'a caller may request the un-numbered op', C, '"internal": true,\n      "relay": false,\n      "signed": false', '"internal": false,\n      "relay": false,\n      "signed": false'),
+  M('u6', 'the un-numbered op may be relayed', C, '"internal": true,\n      "relay": false,\n      "signed": false', '"internal": true,\n      "relay": true,\n      "signed": false'),
+  M('u7', 'the un-numbered answer carries a state', R, "if (r.state !== undefined || r.mark !== undefined || r.outcome !== undefined || r.duty_held !== undefined) return null;\n  if (r.deployment", "if (r.deployment"),
+  M('u8', 'a refusal after a second delivery proves nothing ran', R, "deliveries > 1 ? 'unknown_state' : 'nothing_ran'", "'nothing_ran'"),
+  M('u9', 'a failed authority update counts as not applied', R, "if (r.status === 'failed') return { kind: 'unknown_state' };", "if (r.status === 'failed') return { kind: 'failed' };"),
+  M('u10', 'a read answered without the record succeeds', R, "(op !== DEPLOYMENT_GET || r.deployment !== undefined)", 'true'),
+  M('u11', 'an ill-formed record is taken', R, "(r.status !== 'ok' || !wellFormedRecord(r.deployment))", "r.status !== 'ok'"),
+  M('u12', 'a failed read counts as an uncertain change', R, "if (op === DEPLOYMENT_GET) return { kind: 'nothing_ran' };", ''),
 ];
 
 // On a pull request (MUTATION_BASE set) only the mutants on changed lines run; otherwise every mutant does.

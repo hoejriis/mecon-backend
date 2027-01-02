@@ -2,7 +2,7 @@
  "fixture": "F",
  "title": "Cancel before dispatch; after dispatch only once the device has acknowledged, in a cancellable state and with no other open request (a message never, a packet only while accepted); the outcome may still be succeeded",
  "kind": "lifecycle",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "devices": {

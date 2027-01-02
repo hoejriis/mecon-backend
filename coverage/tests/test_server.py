@@ -11,6 +11,7 @@ from mecon_coverage import credentials
 from mecon_coverage.app import PREFIX
 from mecon_coverage.fileauthority import FileAuthority, token_hash
 from mecon_coverage.server import build
+from mecon_coverage.version import build_info
 
 NOW = 1768800000
 SRC = "src_0123456789abcdef"
@@ -75,6 +76,7 @@ def test_without_a_config_naming_an_authority_no_route_answers(tmp_path, config)
         assert h.status_code == 503 and h.json()["status"] == "off"
         assert post(c, "anything").status_code == 404
         assert c.get(PREFIX + "/federation/events").status_code == 404
+        assert c.get("/version").json()["service"] == "mecon-coverage"
     assert not (tmp_path / "s").exists()  # nothing stored, no store created
 
 
@@ -84,6 +86,25 @@ def test_check_config_says_off_or_on(setup, monkeypatch, capsys):
     assert entry.main(["--check-config"]) == 1 and capsys.readouterr().out.startswith("off:")
     monkeypatch.setenv("MECON_COVERAGE_CONFIG", str(cfg))
     assert entry.main(["--check-config"]) == 0 and capsys.readouterr().out.strip() == "on"
+
+
+# ---- which build ------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("on", [False, True])
+def test_version_names_the_build_whether_the_service_is_on_or_off(setup, monkeypatch, on):
+    tmp, auth, cfg, mint = setup
+    for k, v in {"VERSION": "1.2.3", "REVISION": "a" * 40, "BUILT_AT": "2026-12-29T13:30:00Z"}.items():
+        monkeypatch.setenv(k, v)
+    with TestClient(build(str(cfg) if on else None, clock=lambda: NOW)) as c:
+        assert c.get("/healthz").status_code == (200 if on else 503)
+        r = c.get("/version")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert r.json() == {"service": "mecon-coverage", "version": "1.2.3", "commit": "a" * 40,
+                        "built_at": "2026-12-29T13:30:00Z"}
+
+
+def test_a_build_nobody_stamped_says_null():
+    assert build_info({}) == {"service": "mecon-coverage", "version": None, "commit": None, "built_at": None}
 
 
 # ---- on ----------------------------------------------------------------------------------------------------------------

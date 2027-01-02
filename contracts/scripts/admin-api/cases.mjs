@@ -16,6 +16,7 @@ const run = (actor, key, action, target, expect, extra = {}) => call('runAction'
 const preview = (actor, action, target, expect, as, extra = {}) => call('previewAction', actor, { body: { action, target_id: target }, ...(as ? { as } : {}), ...extra }, expect);
 const apply = (actor, pv, key, expect, confirm, extra = {}) => call('applyAction', actor, { preview: pv, ...(key === null ? {} : { key }), ...(confirm !== undefined ? { confirm } : {}), ...extra }, expect);
 const audit = (actor, query, expect) => call('readAudit', actor, query ? { query } : {}, expect);
+const events = (actor, query, expect, token) => call('readEvents', actor, { ...(query ? { query } : {}), ...(token ? { token } : {}) }, expect);
 const route = (method, path, expect, actor = null) => ({ do: 'route', actor, method, path, expect });
 const tick = (seconds) => ({ do: 'tick', seconds });
 const sweep = (expect) => ({ do: 'sweep', expect });
@@ -42,7 +43,7 @@ const EVERY = [
   ['getCapabilities', {}], ['listAccounts', {}], ['getAccount', { id: 'u-user-1' }], ['listFleets', {}], ['createFleet', { key: 'k-1', body: { name: 'Barn', owner_id: 'u-user-2' } }], ['getFleet', { id: 'fl-a' }],
   ['listSources', {}], ['createSource', { key: 'k-2', body: { name: 'Public feed E' } }], ['listNodes', {}], ['getNode', { id: 'node-1' }], ['runAction', { key: 'k-3', body: { action: 'node.drain', target_id: 'node-1' } }],
   ['previewAction', { body: { action: 'account.disable', target_id: 'u-user-1' } }], ['applyAction', { preview: 'prv-1', key: 'k-4' }], ['readAudit', {}], ['getBackup', {}], ['getRetention', {}],
-  ['getFederationStatus', {}], ['getBrokerStatus', {}], ['getProxyStatus', {}],
+  ['getFederationStatus', {}], ['getBrokerStatus', {}], ['getProxyStatus', {}], ['readEvents', {}],
 ];
 const everyOp = (actor, expect, fixtureFirst) => EVERY.map(([op, more], i) => call(op, actor, more, i === 0 && fixtureFirst ? { ...expect, fixture: fixtureFirst } : expect));
 const nothingWritten = [peek('events', { count: 0 }), peek('audit', { count: 0 }), peek('messages', { count: 5 })];
@@ -616,6 +617,7 @@ const infra = file('infra', [
   ]),
 ]);
 
+const OPS = { areas: ['admin'], fleet_id: null };
 const status = file('status', [
   c('sta-01', 'The federation status shows each peer, the Backend instance of the inventory that is it, its authorization age and whether it is isolated', ['ad-fed-status', 'ad-isolated-accepts', 'ad-peer-node'], [
     list('getFederationStatus', A, e(200, null, {
@@ -661,8 +663,8 @@ const status = file('status', [
     list('getBrokerStatus', A, e(200, null, {
       ids: ['node-3', 'node-4'],
       items: {
-        'node-3': { label: 'Broker primary', role: 'primary', connectivity: 'connected', health: 'ok', last_report_at: 999990, devices: { online: 3, unknown: 1, offline: 2 } },
-        'node-4': { role: 'secondary', connectivity: 'unreachable', health: 'down', devices: { online: 0, unknown: 0, offline: 5 } },
+        'node-3': { label: 'Broker primary', role: 'primary', connectivity: 'connected', health: 'ok', last_report_at: 999990, devices: { online: 3, unknown: 1, offline: 2 }, connected_since: 990000, subscriptions: 18 },
+        'node-4': { role: 'secondary', connectivity: 'unreachable', health: 'down', devices: { online: 0, unknown: 0, offline: 5 }, connected_since: null, subscriptions: 0 },
       },
     })),
   ]),
@@ -672,6 +674,14 @@ const status = file('status', [
     list('getProxyStatus', A, e(200, null, { items: { 'node-6': { health: 'down', tunnel: 'unregistered', routes: 0 } } })),
     world('node', { id: 'node-6', set: { connectivity: 'unknown' } }),
     list('getProxyStatus', A, e(200, null, { items: { 'node-6': { health: 'unknown' } } })),
+  ]),
+  c('sta-07', 'An agent token reads the broker status with the admin area and no fleet, and only while its account is an Instance Admin', ['ad-agent-tokens', 'ad-broker-status'], [
+    call('getBrokerStatus', A, { token: OPS }, e(200, null, { ids: ['node-3', 'node-4'] })),
+    call('getBrokerStatus', A, { token: { areas: ['devices', 'messaging', 'send', 'events', 'observations', 'fleet'], fleet_id: null } }, e(403, 'forbidden')),
+    call('getBrokerStatus', A, { token: { areas: ['admin'], fleet_id: 'fl-a' } }, e(403, 'forbidden')),
+    call('getBrokerStatus', 'u-owner-a', { token: OPS }, e(403, 'forbidden')),
+    world('user', { id: 'u-admin2', set: { admin: false } }),
+    call('getBrokerStatus', 'u-admin2', { token: OPS }, e(403, 'forbidden')),
   ]),
 ]);
 
@@ -987,12 +997,14 @@ const backup = file('backup', [
   c('bak-03', 'A backup may be started while the schedule is off', ['ad-backup'], [
     run(A, 'k-1', 'backup.run', DEP, e(200)),
   ], { backup: { enabled: false } }),
-  c('bak-04', 'The retention in force is shown as configured and effective, never above 365 days, with the 30-day periods', ['ad-retention'], [
-    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 365, effective: 365 }, coverage_days: { configured: 365, effective: 365 }, disabled_account_days: 30, marker_days: 30, max_days: 365 } })),
+  c('bak-04', 'The retention in force is shown as configured and effective, never above 365 days, with the 30-day periods, and says whether an administrator set it', ['ad-retention'], [
+    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 90, effective: 90, source: 'default' }, coverage_days: { configured: 365, effective: 365, source: 'default' }, disabled_account_days: 30, marker_days: 30, max_days: 365 } })),
     world('retention', { set: { observations_days: 1000, coverage_days: 100 } }),
-    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 1000, effective: 365 }, coverage_days: { configured: 100, effective: 100 } } })),
+    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 1000, effective: 365, source: 'override' }, coverage_days: { configured: 100, effective: 100, source: 'override' } } })),
     world('retention', { set: { observations_days: 366, coverage_days: 364 } }),
-    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 366, effective: 365 }, coverage_days: { configured: 364, effective: 364 } } })),
+    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 366, effective: 365, source: 'override' }, coverage_days: { configured: 364, effective: 364, source: 'override' } } })),
+    world('retention', { set: { observations_days: 90, coverage_days: null } }),
+    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 90, effective: 90, source: 'override' }, coverage_days: { configured: 365, effective: 365, source: 'default' } } })),
   ]),
   c('bak-05', 'No route reads, stores or exports the recovery key or restores a backup', ['ad-recovery-key'], [
     route('GET', '/recovery', e(404, 'not_found'), A),
@@ -1011,6 +1023,62 @@ const backup = file('backup', [
   ]),
 ]);
 
+const at = (service, ts, more = {}) => ({ service, ts, ...more });
+const eventCases = file('events', [
+  c('evt-01', 'An Instance Admin reads the last log events of both services in order, with where each service stands', ['ad-events'], [
+    events(A, null, e(200, null, {
+      fixture: 'events',
+      body: {
+        events: [at('core', 999000.25, { level: 'info', logger: 'core.jobs', msg: 'device dev-1 is online at broker node-3', fields: { device: 'dev-1', state: 'online', broker: 'node-3' } }), at('core', 999100), at('facade', 999100.5, { level: 'warn' }), at('core', 999300), at('facade', 999300, { level: 'error' })],
+        next_since: 1000000,
+        sources: [{ service: 'core', state: 'ok', started_at: 990000, held_from: 990000 }, { service: 'facade', state: 'ok', started_at: 995000, held_from: 995000 }],
+      },
+    })),
+  ]),
+  c('evt-02', 'The events of one device, of one request in both services, and those after a time', ['ad-events'], [
+    events(A, { device: 'dev-1' }, e(200, null, { body: { events: [at('core', 999000.25), at('core', 999100)], next_since: 1000000 } })),
+    events(A, { request_id: 'req-7' }, e(200, null, { body: { events: [at('core', 999100), at('facade', 999100.5)] } })),
+    events(A, { request_id: 'req-7', device: 'dev-1' }, e(200, null, { body: { events: [at('core', 999100)] } })),
+    events(A, { since: 999100 }, e(200, null, { body: { events: [at('facade', 999100.5), at('core', 999300), at('facade', 999300)] } })),
+    events(A, { device: 'dev-nobody' }, e(200, null, { body: { events: [], next_since: 1000000 } })),
+    events(A, { since: 1000500 }, e(200, null, { body: { events: [], next_since: 1000500 } })),
+  ]),
+  c('evt-03', 'Reading on from next_since meets every event once, and two events at one time are answered together', ['ad-events-read-on'], [
+    events(A, { limit: 2 }, e(200, null, { body: { events: [at('core', 999000.25), at('core', 999100)], next_since: 999100 } })),
+    events(A, { limit: 2, since: 999100 }, e(200, null, { body: { events: [at('facade', 999100.5), at('core', 999300), at('facade', 999300)], next_since: 999300 } })),
+    events(A, { limit: 2, since: 999300 }, e(200, null, { body: { events: [], next_since: 1000000 } })),
+  ]),
+  c('evt-04', 'An event later than the time the other service has answered for waits for the next read', ['ad-events-read-on'], [
+    events(A, null, e(200, null, { body: { events: [at('core', 999000.25), at('core', 999100), at('facade', 999100.5)], next_since: 999200 } })),
+    world('log', { id: 'facade', set: { through: 1000000, events: WORLD.log.facade.events } }),
+    events(A, { since: 999200 }, e(200, null, { body: { events: [at('core', 999300), at('facade', 999300)], next_since: 1000000 } })),
+  ], { log: { facade: { through: 999200, events: WORLD.log.facade.events.slice(0, 1) } } }),
+  c('evt-05', 'A service that restarted or dropped its oldest events says from when it holds them', ['ad-events'], [
+    events(A, { since: 998000 }, e(200, null, { body: { events: [at('facade', 999100.5), at('core', 999300), at('facade', 999300)], sources: [{ service: 'core', started_at: 990000, held_from: 999200 }, { service: 'facade' }] } })),
+  ], { log: { core: { held_from: 999200, events: [{ ts: 999300, level: 'warn', logger: 'core.broker', msg: 'broker node-4 lost', fields: { broker: 'node-4' } }] } } }),
+  c('evt-06', 'While the core cannot answer an Instance Admin sees the events of the facade alone, and is given nothing to read on from', ['ad-events-core-down'], [
+    events(A, null, e(200, null, { body: { events: [at('facade', 999100.5), at('facade', 999300)], next_since: null, sources: [{ service: 'core', state: 'unavailable', started_at: null, held_from: null }, { service: 'facade', state: 'ok' }] } })),
+    events(A, null, e(503, 'unavailable', { retryable: true }), OPS),
+    events('u-owner-a', null, e(403, 'forbidden')),
+    world('log', { id: 'core', set: { up: true } }),
+    events(A, null, e(200, null, { body: { next_since: 1000000 } }), OPS),
+  ], { log: { core: { up: false } } }),
+  c('evt-07', 'An agent token reads the events with the admin area and no fleet, and only while its account is an Instance Admin', ['ad-agent-tokens'], [
+    events(A, { limit: 1 }, e(200, null, { body: { events: [at('core', 999000.25)] } }), OPS),
+    events(A, null, e(403, 'forbidden'), { areas: ['devices', 'messaging', 'send', 'events', 'observations', 'fleet'], fleet_id: null }),
+    events(A, null, e(403, 'forbidden'), { areas: ['admin'], fleet_id: 'fl-a' }),
+    events('u-owner-a', null, e(403, 'forbidden'), OPS),
+    events('u-gone-admin', null, e(401, 'unauthenticated'), OPS),
+    world('user', { id: 'u-admin2', set: { admin: false } }),
+    events('u-admin2', null, e(403, 'forbidden'), OPS),
+  ]),
+  c('evt-08', 'A time, a device, a request id or a limit that is not valid is refused', ['ad-events'], [
+    ...[{ limit: 0 }, { limit: 1001 }, { limit: 1.5 }, { since: -1 }, { since: 1000000000000 }, { since: 'yesterday' }, { device: '' }, { device: 'd'.repeat(129) }, { request_id: '' }, { request_id: 'r'.repeat(129) }].map((q) => events(A, q, e(422, 'invalid_value'))),
+    ...[{ limit: 1 }, { limit: 1000 }, { since: 0 }, { since: 999999999999 }, { device: 'd'.repeat(128) }].map((q) => events(A, q, e(200))),
+    events('u-owner-a', { limit: 0 }, e(403, 'forbidden')),
+  ]),
+]);
+
 const worldFile = { contract: `mecon-admin-api/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };
 emit('cases/world.json', JSON.stringify(worldFile, null, 1) + '\n');
-for (const [name, doc] of Object.entries({ access, accounts, fleets, sources, infra, status, actions: actionCases, audit: auditCases, backup })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');
+for (const [name, doc] of Object.entries({ access, accounts, fleets, sources, infra, status, actions: actionCases, audit: auditCases, backup, events: eventCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');

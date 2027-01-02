@@ -137,7 +137,7 @@ def test_what_the_core_stores_and_serves_validates_against_the_contract(w):
 
 def test_no_column_can_hold_plain_key_material(w):
     for table in ("custody_records", "custody_wraps", "custody_keks", "custody_jobs", "custody_nonces",
-                  "custody_exports", "custody_audit"):
+                  "custody_exports", "custody_audit", "custody_use_counts"):
         names = [r[1] for r in w.conn.execute(f"PRAGMA table_info({table})")]
         assert not [n for n in names if any(word in n for word in ("secret", "seed", "private", "scalar", "plain"))]
     c = w.companion()
@@ -390,7 +390,7 @@ def test_the_module_up_down_up_and_its_checksum_are_the_registry_s(tmp_path):
     M.ensure_framework(conn)
     for m in MODULES:
         M.up(conn, m)
-    assert M.current(conn, "custody") == 3
+    assert M.current(conn, "custody") == 4
     for m in reversed(MODULES):
         M.down(conn, m, 0)
     assert not [r for r in conn.execute("SELECT name FROM sqlite_master WHERE name LIKE 'custody_%'")]

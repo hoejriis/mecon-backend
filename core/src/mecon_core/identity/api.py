@@ -4,6 +4,9 @@
 - ``Identity`` and ``routes``: the service and its HTTP routes (session lookup, the revocation feed, and the
   reader-core session operations), built by the app when ``[identity]`` is configured.
 - ``native_push_routes``: the two native push token operations (Reader API draft 28), built with the service.
+- ``queue_native_push``: a content-free push of a conversation to an account's registered apps, in the write transaction
+  that records its new inbound message (nothing while ``[native_push]`` is off).
+- ``PushSender``, ``ApnsClient``, ``load_apns_key`` and ``set_native_push_switch``: the sender, built by the app.
 - ``commands``: the operator commands ``bootstrap-admin``, ``invite``, ``recover`` and ``disable``.
 - ``IdentityRefused``: what a command raises when it cannot do what it was asked.
 - ``Identity.invite_to_offer`` (with ``MailCapped``): the invitation of a person a device is
@@ -21,7 +24,12 @@ import sqlite3
 from ..migrations import ModuleSpec
 from . import commands
 from .http import routes
+from .apns import ApnsClient
+from .apns import load_key as load_apns_key
 from .nativepush import routes as native_push_routes
+from .pushsender import PushSender
+from .pushsender import queue as queue_native_push
+from .pushsender import set_switch as set_native_push_switch
 from .limits import RateLimit
 from .migrations import STEPS
 from .service import Identity, Limits, MailCapped
@@ -82,4 +90,5 @@ def address(conn: sqlite3.Connection, account_id: str) -> str | None:
 __all__ = ["MODULE", "Identity", "Limits", "RateLimit", "routes", "native_push_routes", "commands", "IdentityRefused", "find_account",
            "MailCapped",
            "Standing", "normalize_address", "import_account", "audit_note", "live_caller", "active_account",
-           "announce_revocation", "display_name", "address"]
+           "announce_revocation", "display_name", "address", "queue_native_push", "PushSender", "ApnsClient",
+           "load_apns_key", "set_native_push_switch"]

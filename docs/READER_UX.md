@@ -2,7 +2,7 @@
 
 > **Normative baseline (17 November 2026):** [MVP1 implementation design](MVP1_IMPLEMENTATION_DESIGN.md) governs milestone order, navigation, privacy, map, restricted deployment and acceptance. Real hardware and Backend API conformance still require verification.
 
-**Status:** design specification. Parts are implemented in the Reader and contained (see [what the Reader implements](#what-the-reader-source-implements-release-v0920)); none of it is accepted on real hardware, and the screens that need Backend routes no Backend serves yet (Fleet, User Admin, System Settings) have run against a mock Backend only.
+**Status:** design specification. Parts are implemented in the Reader and contained (see [what the Reader implements](#what-the-reader-source-implements-release-v0920)); none of it is accepted on real hardware, and the Fleet, User Admin and System Settings screens have run against a mock Backend only: the core and the facade serve part of their routes, not deployed for users.
 
 ## Navigation
 

@@ -116,7 +116,9 @@ def rig(tmp_path):
     ident = identity_api.Identity(core, cfg, mailer=Recorder(), clock=clock, sweep_s=3600)
     jobs = jobs_api.DeviceJobs("peer-a")
     with TestClient(create_app(core, close_on_shutdown=False, identity=ident, device_jobs=jobs)) as client:
-        yield Rig(core, ident, client, token, clock, Recorder())
+        r = Rig(core, ident, client, token, clock, Recorder())
+        r.jobs = jobs
+        yield r
     core.close()
 
 

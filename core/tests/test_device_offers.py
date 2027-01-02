@@ -2,7 +2,8 @@
 ``jobs.dm`` and ``devices.offers``) and the list of a device's offers (``listDeviceAssignmentOffers``), against a real SQLite core with every module at its head and the real
 resolver.
 
-The contract's own cases (``off-01``, ``off-02``, ``off-03``, ``off-05``, ``off-17``) are replayed in
+An offer to an email address is in
+``test_device_offer_address.py``. The contract's own cases (``off-01``, ``off-02``, ``off-03``, ``off-05``, ``off-17``) are replayed in
 ``test_devices_enrolment_cases.py``. Here is what they leave out: the audit entries, what an apply checks again, an audit
 that is down half way, a broker login that must stay, who may read the list of a revoked or removed device, and the
 schema's own rules. Every account and id is made up.
@@ -103,11 +104,6 @@ def test_an_offer_is_the_changes_of_an_owner_of_the_fleet_at_its_apply_too(w):
 def test_a_request_that_is_not_an_offers_is_an_invalid_value(w, body):
     assert w.preview(w.owner, w.d2, "device.offer", **body) == (422, {"code": "invalid_value", "retryable": False})
     assert w.previews() == []
-
-
-def test_an_offer_to_an_address_is_not_enabled_and_says_nothing_of_the_address(w):
-    got = [w.preview(w.owner, w.d2, "device.offer", address=a) for a in ("member@example.org", "nobody@example.org")]
-    assert got == [(501, {"code": "not_enabled", "retryable": False})] * 2 and w.previews() == []
 
 
 def test_an_account_named_only_in_another_fleet_is_not_of_this_one(w):

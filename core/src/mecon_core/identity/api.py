@@ -9,6 +9,8 @@
 - ``PushSender``, ``ApnsClient``, ``load_apns_key`` and ``set_native_push_switch``: the sender, built by the app.
 - ``commands``: the operator commands ``bootstrap-admin``, ``invite``, ``recover`` and ``disable``.
 - ``IdentityRefused``: what a command raises when it cannot do what it was asked.
+- ``Identity.invite_to_offer`` (with ``MailCapped``): the invitation of a person a device is
+  offered to by address, in the jobs module's write transaction.
 - ``find_account``: an account id from an id or an address, for another module's operator commands.
 - ``live_caller`` and ``active_account``: who a caller reference or an account id is now (``Standing``), read from the
   tables on every call, for the capability resolver (``mecon_core.access``).
@@ -30,7 +32,7 @@ from .pushsender import queue as queue_native_push
 from .pushsender import set_switch as set_native_push_switch
 from .limits import RateLimit
 from .migrations import STEPS
-from .service import Identity, Limits
+from .service import Identity, Limits, MailCapped
 from . import store as _store
 from .store import IdentityRefused, Standing, normalize_address, resolve_account
 from .store import active_account as _active_account
@@ -86,6 +88,7 @@ def address(conn: sqlite3.Connection, account_id: str) -> str | None:
 
 
 __all__ = ["MODULE", "Identity", "Limits", "RateLimit", "routes", "native_push_routes", "commands", "IdentityRefused", "find_account",
+           "MailCapped",
            "Standing", "normalize_address", "import_account", "audit_note", "live_caller", "active_account",
            "announce_revocation", "display_name", "address", "queue_native_push", "PushSender", "ApnsClient",
            "load_apns_key", "set_native_push_switch"]

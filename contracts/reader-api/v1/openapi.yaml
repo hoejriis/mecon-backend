@@ -151,6 +151,15 @@ info:
     (from `GET /session`) and an `Origin` header the Backend allowlists. The one bearer credential is an agent
     token (see above); a browser never holds one.
 
+    **The address stays.** A Deployment keeps its API address, host and path,
+    when the Backend behind it changes. A native app holds the address a person
+    typed or an invitation gave, and the session cookie belongs to the host, so
+    a new host would sign everyone out and leave every installed app with an
+    address to type again. At the cutover from the hosted Backend,
+    `https://mecon.cloud/api/reader/v1` is therefore answered by the facade in
+    front of the public core: the proxy rule for that path changes, and the way
+    back is the same rule.
+
     **When the session cannot be resolved.** Every operation that takes the
     session cookie first establishes who the session belongs to. A Backend
     that cannot establish it (whatever answers "who is this session" is
@@ -169,7 +178,7 @@ info:
     identifier: Apache-2.0
 servers:
   - url: /api/reader/v1
-    description: Same origin as the Reader
+    description: Same origin as the Reader. The host is the Deployment's own and does not change with its Backend (see "The address stays").
 security:
   - sessionCookie: []
   - agentToken: []

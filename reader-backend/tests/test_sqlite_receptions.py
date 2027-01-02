@@ -329,6 +329,71 @@ def test_events_wait_for_a_new_reception(rig):
     assert len(batch.events) == 1
 
 
+HEAD_READ, ROWS_READ = "SELECT MAX(capture_id) FROM receptions", "FROM receptions r JOIN"
+
+
+def commit_before(rig, statement, nth, *observers):
+    """Commit one reception of each of `observers` just before the nth `statement` (HEAD_READ or ROWS_READ), once.
+    Returns the list of the capture ids it committed."""
+    added, met, connect = [], 0, rig.reader._connect
+
+    def traced():
+        conn = connect()
+
+        def on_statement(sql):
+            nonlocal met
+            if not (sql == statement if statement == HEAD_READ else statement in sql):
+                return
+            met += 1
+            if met == nth:
+                own, rig.store = rig.store, processing_store.Store(rig.path)  # a connection of this thread's own
+                try:
+                    added.extend([rig.add(o, f"BBBB{i:012d}", 1) for i, o in enumerate(observers)])
+                finally:
+                    rig.store.close()
+                    rig.store = own
+        conn.set_trace_callback(on_statement)
+        return conn
+    rig.reader._connect = traced
+    return added
+
+
+def test_a_reception_committed_while_the_stream_reads_is_sent_once(rig):
+    rig.add("a", "AAAA000000000001", 60)
+    scope = rig.scope("a")
+    cursor = run(rig.reader.events_after(caller(), scope, None, 0)).cursor
+    added = commit_before(rig, ROWS_READ, 1, "a")
+    seen = []
+    for _ in range(3):
+        batch = run(rig.reader.events_after(caller(), scope, cursor, 0))
+        seen, cursor = seen + [e["event_id"] for e in batch.events], batch.cursor
+    assert len(added) == 1 and seen == [rig.reader.cursor(caller(), added[0])]
+
+
+def test_a_reception_committed_while_a_snapshot_reads_is_not_in_it_and_follows_its_cursor(rig):
+    rig.add("a", "AAAA000000000001", 60)
+    scope = rig.scope("a")
+    added = commit_before(rig, HEAD_READ, 2, "a")  # the cursor's position is read, the newest rows are not
+    snap = run(rig.reader.snapshot(caller(), scope, None, 50))
+    later = run(rig.reader.events_after(caller(), scope, snap.cursor, 0))
+    assert len(added) == 1 and len(snap.items) == 1
+    assert [e["event_id"] for e in later.events] == [rig.reader.cursor(caller(), added[0])]
+
+
+def test_a_reception_committed_between_two_parts_of_the_scope_is_not_skipped(rig):
+    rig.reader.SCOPE_CHUNK = 1  # A and B are read by two queries
+    rig.add("a", "AAAA000000000001", 60)
+    rig.add("b", "AAAA000000000002", 50)
+    scope = rig.scope("a", "b")
+    cursor = run(rig.reader.snapshot(caller(), scope, None, 50)).cursor
+    added = commit_before(rig, ROWS_READ, 2, "a", "b", "b", "b")
+    seen = []
+    for _ in range(4):
+        page = run(rig.reader.snapshot(caller(), scope, cursor, 2))
+        seen, cursor = seen + [i["event_id"] for i in page.items], page.cursor
+    assert len(added) == 4 and seen == [rig.reader.cursor(caller(), n) for n in added]
+
+
 def test_events_hold_back_receptions_outside_the_scope_but_advance_the_cursor(rig):
     rig.add("a", "AAAA000000000001", 60)
     scope = rig.scope("a")

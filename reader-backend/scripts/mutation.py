@@ -291,6 +291,8 @@ MUTANTS = [
      [('+ f"WHERE (r.source, r.observer_key) IN (VALUES {values}) AND " + bound', '+ "WHERE " + bound')]),
     ("b18", "observations: the chunks are merged without the limit", "sqlite_receptions.py",
      [("        return out[:limit]\n", "        return out\n")]),
+    ("b23", "observations: a position and the rows after it are read from two states of the store", "sqlite_receptions.py",
+     [('                conn.execute("BEGIN")\n', "")]),
     ("b19", "observations: a re-resolve that finds the session ended closes silently", "observations.py",
      [('                if now.reason in ("revoked", "expired"):', '                if False:')]),
     ("b12", "observations: the stream does not re-ask the scope", "observations.py",

@@ -180,7 +180,7 @@ jobs:
         working-directory: .
         run: python3 scripts/guarded_mutation.py check processing
       - name: Nightly run covers the guarded mutants and a seventh of the rest
-        # The scheduled run runs the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # The scheduled run runs the mutants .github/ci/guarded-mutation/ lists (security, authority, destructive
         # and irreversible logic) and the night's seventh of the others (`--rotate 7`: seven nights run each once).
         # A manual run still runs every mutant; pull requests and pushes are unchanged.
         if: needs.scope.outputs.full != 'false' && github.event_name == 'schedule'

@@ -1,0 +1,16 @@
+# The guarded mutants of one mutation script; the rules and the form are in README.md here.
+version: 1
+component: connector
+path: connector/scripts/mutation_deploy.py
+kind: python
+guarded:
+  - group: installer-secrets-and-config
+    ids: [a1, a2, b1-b5]
+    reason: "destructive and auth: the installer never overwrites an existing config, no secret in the unit or output, credential through LoadCredential"
+  - group: service-privileges
+    ids: [c1-c5, d1-d4]
+    reason: "authority: the service never runs as root, no capabilities, hashed dependencies, config dir and install tree not writable or readable too widely"
+unsure:
+  - group: deploy-hardening-detail
+    ids: [a3, d5-d10]
+    reason: "uninstall, writable paths, compose and udev defaults"

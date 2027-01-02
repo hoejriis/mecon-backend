@@ -116,7 +116,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   core's coverage helper. The workflow runs ruff over every Python component, a dry run of every Makefile target, the
   guarded-mutation check of every mutation script and those scripts' own unit tests, and its verdict gates like a
   component's. A scaffolding change starts that workflow plus one representative component, capture, whose path filter
-  also lists these files, so its full job runs `make`, ruff, the guarded check and the mutation selection end to end.
+  also lists these files (of the guarded lists only its own), so its full job runs `make`, ruff, the guarded check and the mutation selection end to end.
   The other component workflows list only their own sources, their contracts and their own workflow file. A change to
   `ruff.toml` alone therefore starts `scaffolding`, `capture` and the gate, not every workflow.
   `scripts/test_trigger_paths.py` pins these lists. A mutation script's `always` list may still name a scaffolding file:
@@ -194,7 +194,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - The mutation workflows (`CI`, `core`, `connector`, `contracts`, `reader-backend`, `capture`, `coverage`,
   `processing`) have a schedule.
 - A nightly run executes the guarded mutants and a seventh of the others. The guarded mutants are listed in
-  `.github/ci/guarded-mutation.yml`: security and authentication, authority, destructive or irreversible logic, and
+  `.github/ci/guarded-mutation/<script>.yml`, one file per mutation script: security and authentication, authority, destructive or irreversible logic, and
   regression tests of fixed bugs; they run every night. Every other mutant of the Python and Reader scripts (the
   `unsure` and `not_guarded` groups and the unclassified ones) runs one night in seven:
   `guarded_mutation.py ids <script> --rotate 7` adds every seventh of them, and the slice moves one a night, counted
@@ -212,7 +212,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   different commit, no finished nightly, or any error runs the set in full.
 - A manual run (`workflow_dispatch`) runs every mutant. It is advisory: it posts neither a verdict nor `gate`, on `main`
   or on a pull request's branch, so it can turn the gate neither green nor red (Issue #419).
-- Every mutant must be classified in `.github/ci/guarded-mutation.yml` (guarded, unsure or not_guarded), or be in
+- Every mutant must be classified in its script's file there (guarded, unsure or not_guarded), or be in
   `.github/ci/guarded-mutation-baseline.txt`. A new mutant is classified in the pull request that adds it, or
   the component workflow's guarded-mutation check step fails. Check before you push:
 

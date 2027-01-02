@@ -280,7 +280,7 @@ jobs:
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Nightly run covers the guarded mutants and a seventh of the rest
         # The night's seventh of the other mutants (`--rotate 7`, so a week runs each once) joins them. Before that,
-        # the scheduled run ran only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # the scheduled run ran only the mutants .github/ci/guarded-mutation/ lists (security, authority, destructive
         # and irreversible logic) for the transport and hold lists. A manual run still runs every mutant; pull requests
         # and pushes are unchanged.
         if: github.event_name == 'schedule'

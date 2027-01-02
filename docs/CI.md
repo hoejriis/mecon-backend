@@ -19,7 +19,7 @@ Each topic has its own document, so two changes on different topics do not touch
 ## Other workflows
 
 - `coverage.yml` is the `coverage` component's workflow (its [verdict gates](ci/gate.md)). Like the other component workflows it has a nightly schedule for the guarded mutants.
-- `core-image.yml` and `images.yml` build the container images (the core's, and capture, processing, the public map feed, the app test endpoint and the facade) with kaniko, check each tarball with `scripts/image_tar_check.py` and, on a push, publish exactly that tarball. They are advisory: neither posts a verdict. Pull requests build and check but never push, and hold no registry credential.
+- `core-image.yml` and `images.yml` build the container images (the core's, and capture, processing, the public map feed, the app test endpoint and the facade) with kaniko, check each tarball with `scripts/image_tar_check.py` and, on a push, publish exactly that tarball with `scripts/push_image.py`, which gives crane the registry credential in its environment and writes it to no file. They are advisory: neither posts a verdict. Pull requests build and check but never push, and hold no registry credential.
 - `scripts/smoke.sh`, the post-deploy probe ([development](DEVELOPMENT.md)), also runs in CI. The `CI` workflow serves the built Reader locally and runs it with `--commit` set to the commit under test, so the build's `/version.json` must name that commit. `scripts/reader_backend_process_check.sh`, in `reader-backend.yml`'s test job, runs it with `--no-reader` against the public map feed process (expected off) and the facade process (degraded health allowed), without a Docker daemon. It and the core's and coverage's process checks also run it with `--commit`: it must pass on the commit the process was given and fail on another.
 - `dependency-audit.yml` runs weekly (and on demand) and audits the locked Python and npm dependencies; a finding files or updates one Issue on the forge. It blocks nothing.
 - `gate.yml` also runs the documentation link check (`python3 -m unittest scripts/test_check_doc_links.py`, then `python3 scripts/check_doc_links.py --anchors`) on every run.
@@ -39,6 +39,7 @@ python3 -m unittest scripts/test_release_next.py
 python3 -m unittest scripts/test_ci_gate.py
 python3 -m unittest scripts/test_check_doc_links.py
 python3 -m unittest scripts/test_image_tar_check.py
+python3 -m unittest scripts/test_push_image.py
 python3 scripts/check_doc_links.py --anchors
 ```
 

@@ -4,8 +4,8 @@ name: images
 # - kaniko (a step container from an image pinned by digest) builds each image once, to a tarball. No registry credential
 #   exists during the build, so no Dockerfile RUN step can read one.
 # - scripts/image_tar_check.py checks that tarball's image config, without running it.
-# - On a push, crane (a step container pinned by digest) pushes that same tarball. It runs no Dockerfile code, and it is
-#   the only step that sees the credential. The pushed digest goes in the run summary.
+# - On a push, scripts/push_image.py pushes that same tarball with crane (pinned by SHA-256). It runs no Dockerfile code,
+#   it is the only step that gets the credential, and it writes it to no file. The pushed digest goes in the run summary.
 # Pull requests never push and get no registry credential. A push to main that changes an image's inputs publishes
 # <forge host>/<owner>/<image>:main-<12-char commit>. A release tag vX.Y.Z always publishes <image>:X.Y.Z for all five.
 # Tag pushes carry no paths filter, so a tag is never skipped because its commit touched no listed path. Main pushes
@@ -18,7 +18,7 @@ name: images
 # reader-backend.yml (scripts/reader_backend_process_check.sh).
 on:
   pull_request:
-    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', 'deploy/throwaway/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', 'scripts/compose_check.py', 'scripts/test_compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/images.yml', '.dockerignore', '!**/*.md', '!docs/**']
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', 'deploy/throwaway/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', 'scripts/push_image.py', 'scripts/test_push_image.py', 'scripts/compose_check.py', 'scripts/test_compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/images.yml', '.dockerignore', '!**/*.md', '!docs/**']
   push:
     branches: [main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -79,32 +79,31 @@ jobs:
             file: capture/Dockerfile
             user: '10001'  # capture/Dockerfile: USER 10001
             entrypoint: '["python", "-m", "mecon_capture"]'  # capture/Dockerfile: ENTRYPOINT
-            inputs: '^(capture/(Dockerfile|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
+            inputs: '^(capture/(Dockerfile|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?(image_tar_check|push_image)\.py|\.github/workflows/images\.yml|\.dockerignore)$'
           - image: mecon-processing
             file: processing/Dockerfile
             user: '10001'  # processing/Dockerfile: USER 10001
             entrypoint: '["python", "-m", "mecon_processing"]'  # processing/Dockerfile: ENTRYPOINT
-            inputs: '^(processing/(Dockerfile|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
+            inputs: '^(processing/(Dockerfile|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?(image_tar_check|push_image)\.py|\.github/workflows/images\.yml|\.dockerignore)$'
           - image: mecon-public-map
             file: reader-backend/Dockerfile
             user: '10001'  # reader-backend/Dockerfile: USER 10001
             entrypoint: '["python", "-m", "mecon_reader_backend.public_map"]'  # reader-backend/Dockerfile: ENTRYPOINT
-            inputs: '^(reader-backend/(Dockerfile|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
+            inputs: '^(reader-backend/(Dockerfile|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?(image_tar_check|push_image)\.py|\.github/workflows/images\.yml|\.dockerignore)$'
           - image: mecon-app-test
             file: reader-backend/Dockerfile.app-test
             user: '10001'  # reader-backend/Dockerfile.app-test: USER 10001
             entrypoint: '["python", "-m", "mecon_reader_backend.app_test"]'  # reader-backend/Dockerfile.app-test: ENTRYPOINT
-            inputs: '^(reader-backend/(Dockerfile\.app-test|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
+            inputs: '^(reader-backend/(Dockerfile\.app-test|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?(image_tar_check|push_image)\.py|\.github/workflows/images\.yml|\.dockerignore)$'
           - image: mecon-reader-facade
             file: reader-backend/Dockerfile.facade
             user: '10001'  # reader-backend/Dockerfile.facade: USER 10001
             entrypoint: '["python", "-m", "mecon_reader_backend"]'  # reader-backend/Dockerfile.facade: ENTRYPOINT
             build_env: --build-env  # GET /version answers the build from the image's environment
-            inputs: '^(reader-backend/(Dockerfile\.facade|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
+            inputs: '^(reader-backend/(Dockerfile\.facade|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?(image_tar_check|push_image)\.py|\.github/workflows/images\.yml|\.dockerignore)$'
     env:
       IMAGE: ${{ matrix.image }}
       OUT: ${{ github.workspace }}/.image
-      AUTH: ${{ github.workspace }}/.registry-auth
     steps:
       - uses: actions/checkout@v4
         with:
@@ -173,9 +172,9 @@ jobs:
           python3 ../../scripts/compose_check.py compose.yml --ports reader=127.0.0.1:8443:8443 "${args[@]}" \
             --ro-mount core=/stack/core --ro-mount coverage=/core-data --ro-mount device=/stack/device
           test "$(grep -c '^ *ports:' compose.yml)" = 1
-      - name: The image check's own tests
+      - name: The image check's and the push's own tests
         if: steps.scope.outputs.build == 'true'
-        run: python3 -m unittest scripts/test_image_tar_check.py
+        run: python3 -m unittest scripts/test_image_tar_check.py scripts/test_push_image.py
       - name: Version and target
         if: steps.scope.outputs.build == 'true'
         id: tag
@@ -213,44 +212,28 @@ jobs:
             --reproducible
       - name: Unprivileged, labelled with this commit, no secret in the environment
         if: steps.scope.outputs.build == 'true'
+        id: check
         env:
           USER_ID: ${{ matrix.user }}
           ENTRYPOINT: ${{ matrix.entrypoint }}
           VERSION: ${{ steps.tag.outputs.version }}
         run: |
+          echo "sha256=$(sha256sum "$OUT/image.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"  # the push compares it
           python3 scripts/image_tar_check.py "$OUT/image.tar" --user "$USER_ID" --revision "$GITHUB_SHA" \
             --version "$VERSION" --entrypoint "$ENTRYPOINT" ${{ matrix.build_env }}
           ls -l "$OUT/image.tar"
-      # Push runs only, after the build and the check. The credential directory is mode 700, owned by crane's user
-      # (65532) so its step container can read it, and removed in an always() step, including when the push fails.
-      - name: Registry credential
+      # On every event and before the credential exists: a pull request shows that the pinned download still works.
+      - name: crane, pinned by version and SHA-256
+        if: steps.scope.outputs.build == 'true'
+        run: python3 scripts/push_image.py fetch "$RUNNER_TEMP/crane"
+      - name: Push the checked tarball to ${{ steps.tag.outputs.target }}
         if: steps.scope.outputs.build == 'true' && github.event_name == 'push'
         env:
           TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-          REGISTRY: ${{ steps.tag.outputs.registry }}
+          CHECKED: ${{ steps.check.outputs.sha256 }}
+          TARGET: ${{ steps.tag.outputs.target }}
         run: |
           set -euo pipefail
-          if [ -z "$TOKEN" ]; then echo "PACKAGES_TOKEN is not set for this repository: nothing can be pushed" >&2; exit 1; fi
-          umask 077
-          mkdir -p "$AUTH"
-          auth=$(printf '%s:%s' "$GITHUB_ACTOR" "$TOKEN" | base64 | tr -d '\n')
-          printf '{"auths":{"%s":{"auth":"%s"}}}' "$REGISTRY" "$auth" > "$AUTH/config.json"
-          mkdir -p "$OUT/pushed"
-          chown -R 65532:65532 "$AUTH" "$OUT/pushed"
-          chmod 644 "$OUT/image.tar"
-      - name: Push the checked tarball to ${{ steps.tag.outputs.target }}
-        if: steps.scope.outputs.build == 'true' && github.event_name == 'push'
-        uses: docker://gcr.io/go-containerregistry/crane@sha256:1f968817b95790bed063f71175aa6b8ff879fa17064020415f3e18bb6e6a36e1  # v0.22.1
-        env:
-          DOCKER_CONFIG: ${{ env.AUTH }}
-        with:
-          args: push ${{ env.OUT }}/image.tar ${{ steps.tag.outputs.target }} --image-refs ${{ env.OUT }}/pushed/refs
-      - name: Remove the registry credential
-        if: always()
-        run: rm -rf "$AUTH"
-      - name: Digest in the summary
-        if: steps.scope.outputs.build == 'true' && github.event_name == 'push'
-        run: |
-          ref=$(cat "$OUT/pushed/refs")
+          ref=$(python3 scripts/push_image.py push --crane "$RUNNER_TEMP/crane/crane" --tar "$OUT/image.tar" \
+            --sha256 "$CHECKED" --target "$TARGET" --workspace "$GITHUB_WORKSPACE")
           echo "$ref" | tee -a "$GITHUB_STEP_SUMMARY"
-          case "$ref" in *@sha256:*) ;; *) echo "no digest in the pushed reference" >&2; exit 1 ;; esac

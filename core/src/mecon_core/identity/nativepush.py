@@ -1,6 +1,6 @@
 """Native push tokens (Reader API draft 28, ``PUT`` and ``DELETE /push/native``): the token a signed-in app registers
 so the core can later push to it. The core stores the token and nothing else about a push: no message, no sender, no
-conversation. The sender is a later piece of work.
+conversation. The sender is ``identity.pushsender``.
 
 Two core operations, the facade's calls for a signed-in caller (behind the service token, never on the Proxy
 allowlist; ``access.core_operation``):

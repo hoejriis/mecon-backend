@@ -49,13 +49,14 @@ for (const vp of VIEWPORTS) {
 
       be.setAttemptStatus('att_srv_1', 'transmitted');
       await expect(page.getByText('Transmitted', { exact: true })).toBeVisible({ timeout: 10_000 });
+      // The stream resumes from the last event it has seen. Wait for that before the next event: the page can show
+      // "Transmitted" from its own GET, and a slow stream would then deliver both events at once and resume from the second.
+      await expect.poll(() => be.eventRequests.some((r) => r.lastEventId === 'evt_1')).toBe(true);
       be.setAttemptStatus('att_srv_1', 'acked');
       const acked = page.getByText('Delivered to device (acknowledged)');
       await expect(acked).toBeVisible({ timeout: 10_000 });
       await expect(acked).not.toContainText(/read/i);
       expect(be.posts).toHaveLength(1);
-      // The stream resumed from the last event it had seen.
-      expect(be.eventRequests.some((r) => r.lastEventId === 'evt_1')).toBe(true);
       expect(violations).toEqual([]);
     });
 

@@ -23,7 +23,7 @@ const errs = Object.entries(P.errors).map(([k, v]) => `\`${k}\` ${v}`).join(', '
 
 const md = `# Access tokens contract v1 (draft)
 
-How the three kinds of token a Deployment hands out are minted, listed, revoked and checked: an **agent** token, with which a tool uses the API as the Instance Admin who minted it, and the **bridge** and **connector** tokens that open one device's hold socket ([\`connector-hold/v1\`](../../connector-hold/v1/README.md)). It also states how an agent token reaches the core: through the session lookup, as a second kind of credential ([\`session-lookup/v1\`](../../session-lookup/v1/openapi.yaml) ${P.session_lookup_version}).
+How the three kinds of token a Deployment hands out are minted, listed, revoked and checked: an **agent** token, with which a tool uses the API as the Instance Admin who minted it, and the **bridge** and **connector** tokens that open one device's hold socket ([\`connector-hold/v1\`](../../connector-hold/v1/README.md)). It also states how an agent token reaches the core: through the session lookup, as a second kind of credential ([\`session-lookup/v1\`](../../session-lookup/v1/openapi.yaml), major ${P.session_lookup_major}).
 
 **Draft, implemented in part, not deployed.** The public core in \`core/\` implements \`mintToken\`, \`listTokens\` and \`revokeToken\` and the checks of bridge and connector tokens (\`core/README.md\`, "Access tokens"); no deployment is recorded, and no other Backend implements it. The cases here are synthetic and run against a reference model of the token tables, never a real Backend, socket or database. Version \`${P.version}\`. The ids and the secrets in the cases are made up: a secret here is a counter written as 64 hexadecimal digits, never anything drawn at random.
 
@@ -90,6 +90,10 @@ A list shows the caller only the tokens they minted, and a revoke by id works on
 ## Agent tokens through the session lookup
 
 A facade that receives \`Authorization: Bearer <token>\` passes it to \`/lookup\` with \`credential_kind: agent_token\` (the default stays \`cookie\`). The core answers a \`Caller\` with \`credential: agent_token\` and the token's id as \`session_ref\`; every capability outside the token's areas is \`forbidden\`, and a \`write\` lookup with a \`read\` token is \`Denied\` \`out_of_scope\` (\`at-lookup-agent\`, \`at-lookup-scope\`). There is no Origin or CSRF check for a bearer: it is not an ambient credential, and the facade never sets a cookie for one (\`at-lookup-no-csrf\`). Every later core call carries the ref, so the core keeps scoping each operation itself. The lookup steps of the cases are checked against the session lookup contract's own \`LookupRequest\`, \`Caller\`, \`Denied\` and \`RevocationItem\` schemas.
+
+## The area of each route
+
+Each route of the facade belongs to exactly one area, and no other area stands in for it: a token with \`admin\` alone is 403 \`forbidden\` on a \`fleet\` route (\`at-agent-live\`). \`listJobs\`, \`getJob\`, \`listEnrolments\` and \`getEnrolment\` of the device management contract belong to \`fleet\`; \`getBrokerStatus\` and \`readEvents\` of the Admin API belong to \`admin\`. The area opens the route only: the answer is what the token's account may see, less what is outside the token's fleet when it names one, and a fleet-bound token never opens those two, which are the whole Deployment's and the whole instance's.
 
 ## Audit
 

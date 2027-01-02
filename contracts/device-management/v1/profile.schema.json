@@ -39,6 +39,7 @@
     "health",
     "console",
     "logtail",
+    "debug",
     "steps",
     "offers",
     "contests"
@@ -95,6 +96,43 @@
         "outcomes": {"type": "array", "items": {"enum": ["pending", "ran", "unknown_command", "refused", "unknown"]}}
       }
     },
+    "debug": {
+      "type": "object",
+      "description": "The debug tail, the debug ring and the Wi-Fi scan: what a device must list for each, the capabilities that are the Fleet Owner's alone (the scan a write-class one), the lease and the bounds of a tail, why one ends, the boots of the ring, the pages, the authentication names of a scanned network, and what the device itself refuses with.",
+      "required": ["capability", "wifi_capability", "operations", "lease_s", "max_per_device", "max_per_caller", "buffer", "end_reasons", "boots", "ring_page", "scan_page", "scan_max", "wifi_auth", "refusals", "audit_actions"],
+      "additionalProperties": false,
+      "properties": {
+        "capability": {"const": "stream.debug"},
+        "wifi_capability": {"const": "diag.wifi.scan"},
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["operation", "allow", "kind", "capability", "class"],
+            "additionalProperties": false,
+            "properties": {
+              "operation": {"enum": ["debug.read", "wifi.scan"]},
+              "allow": {"type": "array", "items": {"enum": ["fleet_owner"]}},
+              "kind": {"const": "stream"},
+              "capability": {"type": "string"},
+              "class": {"enum": ["read", "write"]}
+            }
+          }
+        },
+        "lease_s": {"type": "integer", "minimum": 1},
+        "max_per_device": {"type": "integer", "minimum": 1},
+        "max_per_caller": {"type": "integer", "minimum": 1},
+        "buffer": {"type": "integer", "minimum": 1},
+        "end_reasons": {"type": "array", "items": {"enum": ["client", "expired", "authority", "revoked", "moved"]}},
+        "boots": {"type": "array", "items": {"enum": ["this", "previous"]}},
+        "ring_page": {"type": "integer", "minimum": 1},
+        "scan_page": {"type": "integer", "minimum": 1},
+        "scan_max": {"type": "integer", "minimum": 1},
+        "wifi_auth": {"type": "array", "items": {"type": "string"}},
+        "refusals": {"type": "array", "items": {"type": "string"}},
+        "audit_actions": {"type": "array", "items": {"type": "string"}}
+      }
+    },
     "logtail": {
       "type": "object",
       "description": "The live log tail: what a device must list for it, the firmware's names of a log event and of its caller (anything else is not passed), and why a subscription ends.",
@@ -137,7 +175,7 @@
     },
     "version": {
       "type": "string",
-      "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"
+      "pattern": "^\\d+$"
     },
     "status": {
       "type": "string"

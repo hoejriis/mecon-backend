@@ -2,7 +2,7 @@
  "fixture": "A",
  "title": "A job runs to succeeded: create, claim, deliver, progress, an event, the final answer",
  "kind": "lifecycle",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "devices": {

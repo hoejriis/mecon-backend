@@ -1,15 +1,17 @@
 name: core
 on:
   pull_request:
-    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', 'contracts/fleet-receivers/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']
+    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', 'contracts/fleet-receivers/**', 'contracts/settings-scopes/**', 'contracts/admin-api/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'deploy/throwaway/**', 'scripts/core_process_check.sh', 'scripts/smoke.sh', '!**/*.md', '!docs/**']
     types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main, 'train/**']
-    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', 'contracts/fleet-receivers/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']
+    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', 'contracts/fleet-receivers/**', 'contracts/settings-scopes/**', 'contracts/admin-api/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'deploy/throwaway/**', 'scripts/core_process_check.sh', 'scripts/smoke.sh', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
+  # Core starts first, at 22:05, ahead of ci.yml and contracts.yml: its 24 shards need about six hours of the one night
+  # slot. Back to 23:00 when the core nightly timing check ends (2027-01-05).
   schedule:
-    - cron: '0 23 * * *'
+    - cron: '5 22 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -68,8 +70,12 @@ jobs:
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/core.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
             # While the merge train is on, a pull request runs only the gate subset (lint, unit, build); the train's
-            # candidate runs the full set and the changed-line mutants once per batch (owner, 2026-12-29).
+            # candidate runs the full set (owner, 2026-12-29) and, for now, no mutants (below).
             if [ "$MERGE_TRAIN" = on ]; then printf 'full=false\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "merge train on: gate subset"; fi
+          elif [ "$EVENT" = push ] && [ "${GITHUB_REF#refs/heads/train/}" != "$GITHUB_REF" ]; then
+            # A merge-train candidate runs the full set of tests and builds and no mutants: mutants run nightly only
+            # (owner, 2027-01-01, for two weeks to about 2027-01-15).
+            printf 'full=true\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "train candidate: tests and build, no mutants"
           elif [ "$EVENT" = schedule ]; then
             python3 scripts/schedule_moved.py core.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           elif [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
@@ -202,23 +208,34 @@ jobs:
           JOBS: ${{ steps.mutants.outputs.jobs }}
         # `--await` names the mutation jobs that follow this one, so the gate waits for exactly those. A nightly run
         # names none: its mutants are advisory and no job re-evaluates the gate after them, so main's gate would hang. A
-        # manual run names them: its verdict replaces a pull request's own on the same head, so the gate must wait for its set.
+        # manual run is advisory too and posts no verdict at all (Issue #419).
         run: |
           await=""
           if [ "$CORE" = one ]; then await="$await,mutation-changed"; fi
           if [ "$JOBS" = one ]; then await="$await,jobs-mutation-changed"; fi
           if [ "$CORE" = shards ] || [ "$JOBS" = shards ]; then await="$await,mutation-all"; fi
-          case "$EVENT" in schedule) await="" ;; esac
+          case "$EVENT" in schedule|workflow_dispatch) await="" ;; esac
           python3 scripts/ci_gate.py verdict --component core --state "${{ job.status }}" --await "${await#,}" \
             --mutation "${{ github.event_name == 'pull_request' && vars.MERGE_TRAIN != 'on' && (steps.scope.outputs.mutation_marker || 'on') || 'na' }}" \
             --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" \
             --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit core/pytest.xml \
             --inherited-tests "${{ steps.inherit.outputs.inherited_tests }}"
 
-  # The selected mutants of a pull request, one job per mutant set: one install and one control run each (Issue #401).
-  mutation-changed:
+  mutation-changed-go:
+    # Decides on a short runner whether `mutation-changed` runs (Issue #443). It carries the `if`, so a push to main or an unlabelled pull
+    # request does not queue for a long runner only to be skipped.
     needs: test
     if: ${{ !failure() && !cancelled() && needs.test.outputs.core == 'one' }}
+    runs-on: short
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - run: echo "the mutants run"
+
+  # The selected mutants of a pull request, one job per mutant set: one install and one control run each (Issue #401).
+  mutation-changed:
+    needs: [mutation-changed-go, test]
     runs-on: mecon-be-ci
     permissions:
       contents: read
@@ -259,9 +276,20 @@ jobs:
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
 
-  jobs-mutation-changed:
+  jobs-mutation-changed-go:
+    # Decides on a short runner whether `jobs-mutation-changed` runs (Issue #443). It carries the `if`, so a push to main or an unlabelled pull
+    # request does not queue for a long runner only to be skipped.
     needs: test
     if: ${{ !failure() && !cancelled() && needs.test.outputs.jobs == 'one' }}
+    runs-on: short
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - run: echo "the mutants run"
+
+  jobs-mutation-changed:
+    needs: [jobs-mutation-changed-go, test]
     runs-on: mecon-public  # the broker tests need mosquitto
     permissions:
       contents: read
@@ -380,7 +408,7 @@ jobs:
         if: needs.test.outputs.base != ''
         run: git cat-file -e "$MUTATION_BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$MUTATION_BASE"
       - name: Nightly run covers the guarded mutants and a seventh of the rest
-        # The scheduled run runs the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # The scheduled run runs the mutants .github/ci/guarded-mutation/ lists (security, authority, destructive
         # and irreversible logic) and the night's seventh of the others (`--rotate 7`: seven nights run each once).
         # A manual run still runs every mutant; pull requests and pushes are unchanged.
         if: github.event_name == 'schedule'
@@ -477,7 +505,7 @@ jobs:
         if: needs.test.outputs.base != ''
         run: git cat-file -e "$MUTATION_BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$MUTATION_BASE"
       - name: Nightly run covers the guarded mutants and a seventh of the rest
-        # The scheduled run runs the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # The scheduled run runs the mutants .github/ci/guarded-mutation/ lists (security, authority, destructive
         # and irreversible logic) and the night's seventh of the others (`--rotate 7`: seven nights run each once).
         # A manual run still runs every mutant; pull requests and pushes are unchanged.
         if: github.event_name == 'schedule'
@@ -535,7 +563,8 @@ jobs:
   mutation-report:
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.test.outputs.run != 'false' }}
     needs: [test, mutation, jobs-mutation]
-    runs-on: mecon-public
+    # On a push or a pull request the `if` skips this job, but the forge first waits for its runner: a short one then.
+    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'mecon-public' || 'short' }}
     timeout-minutes: 10
     permissions:
       contents: read

@@ -2,7 +2,7 @@
  "fixture": "J",
  "title": "Typed commands: every catalogue op accepted, and invalid commands refused before anything is signed",
  "kind": "commands",
- "contract_version": "1.0.0-draft.3",
+ "contract_version": "1.0.0-draft.5",
  "cases": [
   {
    "note": "contact.put by a caller to a companion",
@@ -389,6 +389,243 @@
    },
    "expect": {
     "valid": true
+   }
+  },
+  {
+   "note": "deployment.authority_update signed by the Backend, a set and a signature",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "deployment.authority_update",
+    "args": {
+     "authority_set": "{\"v\":1,\"deployment_id\":\"0123456789abcdef0123456789abcdef\",\"authority_epoch\":1,\"authority_revision\":2,\"issued_at\":1760000000,\"members\":[],\"revoked\":[]}",
+     "authority_set_sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    }
+   },
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "note": "deployment.authority_update with a rotation statement, to a repeater",
+   "by": "backend",
+   "role": "repeater",
+   "command": {
+    "op": "deployment.authority_update",
+    "args": {
+     "authority_set": "{\"v\":1,\"deployment_id\":\"0123456789abcdef0123456789abcdef\",\"authority_epoch\":1,\"authority_revision\":2,\"issued_at\":1760000000,\"members\":[],\"revoked\":[]}",
+     "authority_set_sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+     "rotations": [
+      {
+       "rotation": "{\"v\":1}",
+       "sig": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=="
+      }
+     ]
+    }
+   },
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "note": "deployment.get by the Backend",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "deployment.get",
+    "args": {}
+   },
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "note": "deployment.get to a repeater",
+   "by": "backend",
+   "role": "repeater",
+   "command": {
+    "op": "deployment.get",
+    "args": {}
+   },
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "note": "deployment.get requested by a caller",
+   "by": "caller",
+   "role": "companion",
+   "command": {
+    "op": "deployment.get",
+    "args": {}
+   },
+   "expect": {
+    "valid": false,
+    "reason": "internal_op"
+   }
+  },
+  {
+   "note": "deployment.get with an argument",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "deployment.get",
+    "args": {
+     "full": true
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reason": "invalid_args"
+   }
+  },
+  {
+   "note": "deployment.authority_update requested by a caller",
+   "by": "caller",
+   "role": "companion",
+   "command": {
+    "op": "deployment.authority_update",
+    "args": {
+     "authority_set": "{\"v\":1,\"deployment_id\":\"0123456789abcdef0123456789abcdef\",\"authority_epoch\":1,\"authority_revision\":2,\"issued_at\":1760000000,\"members\":[],\"revoked\":[]}",
+     "authority_set_sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reason": "internal_op"
+   }
+  },
+  {
+   "note": "deployment.authority_update with no set signature",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "deployment.authority_update",
+    "args": {
+     "authority_set": "{\"v\":1,\"deployment_id\":\"0123456789abcdef0123456789abcdef\",\"authority_epoch\":1,\"authority_revision\":2,\"issued_at\":1760000000,\"members\":[],\"revoked\":[]}"
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reason": "invalid_args"
+   }
+  },
+  {
+   "note": "deployment.authority_update with a job number",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "deployment.authority_update",
+    "args": {
+     "authority_set": "{\"v\":1,\"deployment_id\":\"0123456789abcdef0123456789abcdef\",\"authority_epoch\":1,\"authority_revision\":2,\"issued_at\":1760000000,\"members\":[],\"revoked\":[]}",
+     "authority_set_sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+     "job_number": 3
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reason": "invalid_args"
+   }
+  },
+  {
+   "note": "deployment.authority_update with more than 8 rotation statements",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "deployment.authority_update",
+    "args": {
+     "authority_set": "{\"v\":1,\"deployment_id\":\"0123456789abcdef0123456789abcdef\",\"authority_epoch\":1,\"authority_revision\":2,\"issued_at\":1760000000,\"members\":[],\"revoked\":[]}",
+     "authority_set_sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+     "rotations": [
+      {
+       "rotation": "{\"v\":1}",
+       "sig": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=="
+      },
+      {
+       "rotation": "{\"v\":1}",
+       "sig": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=="
+      },
+      {
+       "rotation": "{\"v\":1}",
+       "sig": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=="
+      },
+      {
+       "rotation": "{\"v\":1}",
+       "sig": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=="
+      },
+      {
+       "rotation": "{\"v\":1}",
+       "sig": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=="
+      },
+      {
+       "rotation": "{\"v\":1}",
+       "sig": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=="
+      },
+      {
+       "rotation": "{\"v\":1}",
+       "sig": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=="
+      },
+      {
+       "rotation": "{\"v\":1}",
+       "sig": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=="
+      },
+      {
+       "rotation": "{\"v\":1}",
+       "sig": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=="
+      }
+     ]
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reason": "invalid_args"
+   }
+  },
+  {
+   "note": "rf.request for a gateway, signed by the Backend",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "rf.request",
+    "args": {
+     "to": "abababababababababababababababababababababababababababababababab",
+     "message": "{\"synthetic\":\"signed request\"}"
+    }
+   },
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "note": "rf.request asked for by a caller",
+   "by": "caller",
+   "role": "companion",
+   "command": {
+    "op": "rf.request",
+    "args": {
+     "to": "abababababababababababababababababababababababababababababababab",
+     "message": "x"
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reason": "internal_op"
+   }
+  },
+  {
+   "note": "rf.request with a message over the radio limit of 1024 bytes",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "rf.request",
+    "args": {
+     "to": "abababababababababababababababababababababababababababababababab",
+     "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reason": "invalid_args"
    }
   }
  ]

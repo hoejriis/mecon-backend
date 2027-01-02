@@ -11,14 +11,14 @@ name: images
 # Tag pushes carry no paths filter, so a tag is never skipped because its commit touched no listed path. Main pushes
 # decide per image in the "Image inputs changed" step instead.
 # Deploy files: deploy/first-block/ (docs/RUNBOOK_FIRST_BLOCK.md), deploy/app-test/ (docs/RUNBOOK_APP_TEST.md) and
-# deploy/reader-facade-test/ (docs/RUNBOOK_READER_FACADE_TEST.md).
+# deploy/reader-facade-test/ (docs/RUNBOOK_READER_FACADE_TEST.md). The compose file of deploy/throwaway/ is checked too.
 # The compose files are checked without a daemon by scripts/compose_check.py, in the image job's capture and facade
 # entries. The start-up checks the old container smoke job made run without a daemon on the processes these images run:
 # capture's and processing's config checks in their own workflows, the public map feed's and the facade's in
 # reader-backend.yml (scripts/reader_backend_process_check.sh).
 on:
   pull_request:
-    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', 'scripts/compose_check.py', 'scripts/test_compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/images.yml', '.dockerignore', '!**/*.md', '!docs/**']
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', 'deploy/throwaway/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', 'scripts/compose_check.py', 'scripts/test_compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/images.yml', '.dockerignore', '!**/*.md', '!docs/**']
   push:
     branches: [main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -99,6 +99,7 @@ jobs:
             file: reader-backend/Dockerfile.facade
             user: '10001'  # reader-backend/Dockerfile.facade: USER 10001
             entrypoint: '["python", "-m", "mecon_reader_backend"]'  # reader-backend/Dockerfile.facade: ENTRYPOINT
+            build_env: --build-env  # GET /version answers the build from the image's environment
             inputs: '^(reader-backend/(Dockerfile\.facade|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
     env:
       IMAGE: ${{ matrix.image }}
@@ -164,6 +165,14 @@ jobs:
           python3 ../../scripts/compose_check.py compose.yml --env-file env.example --no-ports --read-only facade \
             --ro-mount facade=/run/secrets
           if grep -qiE 'TOKEN=.+' env.example; then exit 1; fi
+      - name: The throwaway stack's compose resolves, publishes only the Reader on loopback and runs read-only
+        if: matrix.image == 'mecon-reader-facade'
+        working-directory: deploy/throwaway
+        run: |
+          args=(); for s in init broker core facade coverage reader device seed; do args+=(--read-only "$s"); done
+          python3 ../../scripts/compose_check.py compose.yml --ports reader=127.0.0.1:8443:8443 "${args[@]}" \
+            --ro-mount core=/stack/core --ro-mount coverage=/core-data --ro-mount device=/stack/device
+          test "$(grep -c '^ *ports:' compose.yml)" = 1
       - name: The image check's own tests
         if: steps.scope.outputs.build == 'true'
         run: python3 -m unittest scripts/test_image_tar_check.py
@@ -183,6 +192,7 @@ jobs:
           mkdir -p "$OUT"
           {
             echo "version=$version"
+            echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "registry=$registry"
             echo "target=$registry/$owner/$IMAGE:$version"
           } >> "$GITHUB_OUTPUT"
@@ -196,6 +206,7 @@ jobs:
             --target=runtime
             --build-arg=VERSION=${{ steps.tag.outputs.version }}
             --build-arg=REVISION=${{ github.sha }}
+            --build-arg=BUILT_AT=${{ steps.tag.outputs.built_at }}
             --destination=${{ steps.tag.outputs.target }}
             --tar-path=${{ env.OUT }}/image.tar
             --no-push
@@ -208,7 +219,7 @@ jobs:
           VERSION: ${{ steps.tag.outputs.version }}
         run: |
           python3 scripts/image_tar_check.py "$OUT/image.tar" --user "$USER_ID" --revision "$GITHUB_SHA" \
-            --version "$VERSION" --entrypoint "$ENTRYPOINT"
+            --version "$VERSION" --entrypoint "$ENTRYPOINT" ${{ matrix.build_env }}
           ls -l "$OUT/image.tar"
       # Push runs only, after the build and the check. The credential directory is mode 700, owned by crane's user
       # (65532) so its step container can read it, and removed in an always() step, including when the push fails.

@@ -8,6 +8,7 @@
 // no message or secret literal appears in the audit, an event, a preview, a stored answer or an answer). Every rule, every error
 // code, every operation, every declared status, every action and every audit action must be asserted by a case. Called from
 // validate.mjs.
+import { isContract } from './scripts/lib/contract-dir.mjs';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,7 @@ import addFormats from 'ajv-formats';
 import {
   AdminDeployment, mergeWorld, CONTRACT_VERSION, ACTIONS, NODE_ACTION_KINDS, NODE_KINDS, CREDENTIAL_KINDS, ERRORS, ROUTES, AUDIT_ACTIONS, AUDIT_SCOPES, FLEET_FIELD, ADMIN_FLEET_READ, ADMIN_PRINCIPAL,
   PRINCIPALS, SCOPES, PREVIEW_TTL_S, RETENTION_MAX_DAYS, MARKER_DAYS, DISABLED_ACCOUNT_DAYS, NODE_STALE_AFTER_S, SOURCE_STALE_AFTER_S, ISOLATED_AFTER_S, PAGE_DEFAULT, PAGE_MAX, HEALTH,
+  TOKEN_AREAS, EVENTS_DEFAULT, EVENTS_MAX, EVENT_TEXT_MAX,
 } from './admin-api-reference.mjs';
 
 const DIR = 'admin-api/v1';
@@ -29,7 +31,7 @@ export function subset(want, have) {
 const OK_SCHEMA = {
   getCapabilities: 'Capabilities', listAccounts: 'AccountList', getAccount: 'AccountView', listFleets: 'FleetList', createFleet: 'FleetView', getFleet: 'FleetView', listSources: 'SourceList', createSource: 'SourceView',
   listNodes: 'NodeList', getNode: 'NodeView', runAction: 'ActionResult', previewAction: 'Preview', applyAction: 'ActionResult', readAudit: 'AuditPage', getBackup: 'Backup', getRetention: 'Retention',
-  getFederationStatus: 'FederationStatus', getBrokerStatus: 'BrokerStatus', getProxyStatus: 'ProxyStatus',
+  getFederationStatus: 'FederationStatus', getBrokerStatus: 'BrokerStatus', getProxyStatus: 'ProxyStatus', readEvents: 'EventPage',
 };
 const REQUEST_SCHEMA = { createFleet: 'CreateFleetRequest', createSource: 'CreateSourceRequest', runAction: 'ActionRequest', previewAction: 'ActionRequest', applyAction: 'ApplyRequest' };
 const WORLD_STEPS = new Set(['tick', 'sweep', 'world', 'peek']);
@@ -88,8 +90,9 @@ export function replayCase(c, ctx) {
         case 'getBackup': r = d.getBackup(st.actor); break;
         case 'getRetention': r = d.getRetention(st.actor); break;
         case 'getFederationStatus': r = d.getFederationStatus(st.actor); break;
-        case 'getBrokerStatus': r = d.getBrokerStatus(st.actor); break;
+        case 'getBrokerStatus': r = d.getBrokerStatus(st.actor, st.token); break;
         case 'getProxyStatus': r = d.getProxyStatus(st.actor); break;
+        case 'readEvents': r = d.readEvents(st.actor, st.query ?? {}, st.token); break;
         default: errors.push(`${where}: unknown operation`); return;
       }
     } else if (st.do === 'route') {
@@ -103,7 +106,7 @@ export function replayCase(c, ctx) {
       if (!st.expect) errors.push(`${where}: a sweep that asserts nothing`); else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
     } else if (st.do === 'world') {
       if (st.change === 'audit') d.auditDown = st.down === true;
-      else if (['node', 'source', 'peer', 'user', 'backup', 'retention', 'fleet', 'device'].includes(st.change)) d.adjust(st.change, st.id, st.set);
+      else if (['node', 'source', 'peer', 'user', 'backup', 'retention', 'fleet', 'device', 'log'].includes(st.change)) d.adjust(st.change, st.id, st.set);
       else errors.push(`${where}: unknown world change ${st.change}`);
     } else if (st.do === 'peek') {
       const list = { events: d.events, audit: d.audit, messages: d.messages.map((m) => ({ id: m.id })), devices: Object.entries(d.devices).map(([id, x]) => ({ id, ...x })), observations: d.observations }[st.what];
@@ -292,11 +295,14 @@ export function validateAdminApi(dir = DIR, { write = false } = {}) {
   if (!same(doc.components.schemas.Capabilities.properties.actions.items.properties.target.enum, ['account', 'source', 'node', 'deployment'])) fail('openapi.yaml action targets differ from the reference');
   if (doc.components.schemas.RetentionDays.properties.effective.maximum !== RETENTION_MAX_DAYS) fail('openapi.yaml effective retention maximum differs from the reference');
   if (doc.paths['/audit'].get.parameters.find((p) => p.name === 'limit').schema.maximum !== PAGE_MAX) fail('openapi.yaml audit page maximum differs from the reference');
+  const eventParameter = (name) => doc.paths['/events'].get.parameters.find((p) => p.name === name).schema;
+  if (eventParameter('limit').maximum !== EVENTS_MAX || eventParameter('limit').default !== EVENTS_DEFAULT) fail('openapi.yaml event limits differ from the reference');
+  if (eventParameter('device').maxLength !== EVENT_TEXT_MAX || eventParameter('request_id').maxLength !== EVENT_TEXT_MAX) fail('openapi.yaml event filters differ from the reference');
   const documentRoutes = Object.values(ops).map((o) => `${o.method} ${o.path}`).sort();
   if (!same(documentRoutes, ROUTES.map(([m, p]) => `${m} ${p}`).sort())) fail(`openapi.yaml routes differ from the reference's: ${documentRoutes.join(', ')}`);
   for (const [name, o] of Object.entries(ops)) {
     if (!o.statuses.includes(401) || !o.statuses.includes(403)) fail(`${name}: 401 and 403 are not both declared`);
-    if (!same(o.op.security, [{ sessionCookie: [] }])) fail(`${name}: not secured by the session cookie`);
+    if (!same(o.op.security, name in TOKEN_AREAS ? [{ sessionCookie: [] }, { agentToken: [] }] : [{ sessionCookie: [] }])) fail(`${name}: not secured by the session cookie${name in TOKEN_AREAS ? ' or an agent token' : ' alone'}`);
     if (o.method === 'POST' && o.path !== '/actions/previews' && !JSON.stringify(o.op.parameters).includes('IdempotencyKey')) fail(`${name}: a write that is not previewed has no Idempotency-Key`);
     if (o.method === 'POST' && !JSON.stringify(o.op.parameters).includes('Csrf')) fail(`${name}: a write has no CSRF token`);
     if (o.method === 'POST' && o.path !== '/actions/previews' && !o.statuses.includes(503)) fail(`${name}: a write that does not declare 503 is not fail-closed on the audit`);
@@ -314,12 +320,13 @@ export function validateAdminApi(dir = DIR, { write = false } = {}) {
   if (!same(profile.admin_fleet_read, ADMIN_FLEET_READ) || !same(profile.fleet_fields, FLEET_FIELD)) fail('profile.json fleet read differs from the reference');
   if (!same(profile.actions, ACTIONS) || !same(profile.node_action_kinds, NODE_ACTION_KINDS)) fail('profile.json actions differ from the reference');
   if (!same(profile.audit_actions, AUDIT_ACTIONS) || !same(profile.audit_scopes, AUDIT_SCOPES)) fail('profile.json audit actions differ from the reference');
+  if (!same(profile.agent_token_areas, TOKEN_AREAS)) fail('profile.json agent token areas differ from the reference');
   if (!same(profile.errors, ERRORS) || !same(profile.routes, ROUTES)) fail('profile.json errors or routes differ from the reference');
-  const parameters = { preview_ttl_s: PREVIEW_TTL_S, retention_max_days: RETENTION_MAX_DAYS, marker_days: MARKER_DAYS, disabled_account_days: DISABLED_ACCOUNT_DAYS, node_stale_after_s: NODE_STALE_AFTER_S, source_stale_after_s: SOURCE_STALE_AFTER_S, isolated_after_s: ISOLATED_AFTER_S, page_default: PAGE_DEFAULT, page_max: PAGE_MAX };
+  const parameters = { preview_ttl_s: PREVIEW_TTL_S, retention_max_days: RETENTION_MAX_DAYS, marker_days: MARKER_DAYS, disabled_account_days: DISABLED_ACCOUNT_DAYS, node_stale_after_s: NODE_STALE_AFTER_S, source_stale_after_s: SOURCE_STALE_AFTER_S, isolated_after_s: ISOLATED_AFTER_S, page_default: PAGE_DEFAULT, page_max: PAGE_MAX, events_default: EVENTS_DEFAULT, events_max: EVENTS_MAX, event_text_max: EVENT_TEXT_MAX };
   if (!same(profile.parameters, parameters)) fail('profile.json parameters differ from the reference');
   for (const m of contractProblems({ ACTIONS: profile.actions, NODE_ACTION_KINDS: profile.node_action_kinds, FLEET_FIELD: profile.fleet_fields, ROUTES: profile.routes, ADMIN_FLEET_READ: profile.admin_fleet_read, AUDIT_ACTIONS: profile.audit_actions })) fail(`contract: profile.json: ${m}`);
   for (const m of contractProblems()) fail(`contract: reference: ${m}`);
-  for (const [k, v] of Object.entries(profile.builds_on)) if (!existsSync(v)) fail(`builds_on.${k}: ${v} is not a contract directory`);
+  for (const [k, v] of Object.entries(profile.builds_on)) if (!isContract(v)) fail(`builds_on.${k}: ${v} is not a contract directory`);
   if (!profile.builds_on.settings_scopes) fail('profile.json does not build on the settings contract');
   const ruleIds = new Set();
   for (const r of profile.rules) { if (ruleIds.has(r.id)) fail(`rule id repeats: ${r.id}`); ruleIds.add(r.id); }

@@ -64,6 +64,9 @@ def spans(m):
     return [(mutation_select.repo_path(SRC / m[2]), e[0]) for e in m[3]]
 
 MUTANTS = [
+    # ---- which build answers ----
+    ("vf1", "the health answer names the core's commit as the facade's", "app.py",
+     [('body["facade_commit"] = build["commit"]', 'body["facade_commit"] = body["commit"]')]),
     # ---- CSRF and Origin reach the lookup on every write ----
     ("c1", "the CSRF token is dropped when calling the lookup", "app.py",
      [('csrf_token=request.headers.get("x-csrf-token") if purpose == "write" else None,', "csrf_token=None,")]),
@@ -629,6 +632,29 @@ MUTANTS = [
      [('        if r is None or r["minted_by"] != u.id:\n', "        if r is None:\n")]),
     ("tk17", "the fake token core lists every token", "fakes/tokens.py",
      [('if r["minted_by"] == u.id]}', "]}")]),
+    # ---- the operator's reads: jobs, enrolments and the broker status ----
+    ("or1", "a token without the route's area reaches the core", "operator_reads.py",
+     [('        if caller.credential == "agent_token" and caller.capabilities', '        if False and caller.capabilities')]),
+    ("or2", "the admin area opens the fleet's jobs", "operator_reads.py",
+     [('    "listJobs": "fleet",\n', '    "listJobs": "admin",\n')]),
+    ("or3", "the fleet area opens the broker status", "operator_reads.py",
+     [('    "getBrokerStatus": "admin",\n', '    "getBrokerStatus": "fleet",\n')]),
+    ("or4", "a browser session needs an area", "operator_reads.py",
+     [('        if caller.credential == "agent_token" and caller.capabilities', '        if caller.capabilities')]),
+    ("or5", "a malformed id reaches the core", "operator_reads.py",
+     [("            if not IDS[name].fullmatch(value):\n", "            if False:\n")]),
+    ("or6", "an operator's read may be stored by a cache", "operator_reads.py",
+     [('            resp.headers["Cache-Control"] = "no-store"\n', "")]),
+    ("or7", "a bearer's refusal clears the session cookie", "operator_reads.py",
+     [("                if is_bearer(request):\n", "                if False:\n")]),
+    ("or8", "an unhandled error's message is logged", "operator_reads.py",
+     [('op, type(exc).__name__)', 'op, exc)')]),
+    ("or9", "the core's reads are not checked against the contract", "http_operator_reads.py",
+     [('            if not valid(OPERATIONS[op]["answer"], parsed):\n', "            if False:\n")]),
+    ("or10", "a core that does not serve the route answers not_found", "http_operator_reads.py",
+     [("        if not isinstance(code, str) or code not in REFUSALS.get(status, ()):\n", "        if status not in REFUSALS:\n")]),
+    ("or11", "the operator's reads are sent without the service token", "http_operator_reads.py",
+     [('            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token()}\n', '            headers = {"Accept": "application/json"}\n')]),
     # ---- the HTTP token adapter ----
     ("ht1", "token calls are sent without the service token", "http_tokens.py",
      [('headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token()}', 'headers = {"Accept": "application/json"}')]),
@@ -655,6 +681,25 @@ MUTANTS = [
       ("status, raw, retry_after = await asyncio.wait_for(self._io._send(req), self.timeout_s)", "status, raw, retry_after = await self._io._send(req)")]),
     ("ht12", "a record revoked without a reason, or with a reason and no revocation, is accepted", "http_tokens.py",
      [('            and (t["revoked_at"] is None) == (t["revoked_reason"] is None)):', "            ):")]),
+    # ---- the last log events (admin_events.py, http_events.py); these run only their own tests ----
+    ("ae1", "an account without the admin area is not refused before the core", "admin_events.py",
+     [('        if caller.capabilities.get("admin") != "available":', "        if False:")]),
+    ("ae2", "an agent token sees the facade's events while the core cannot say whether it names a fleet", "admin_events.py",
+     [('        if caller.credential == "agent_token":', "        if False:")]),
+    ("ae3", "the core's refusal is read as a core that cannot answer", "admin_events.py",
+     [('            if e.code == "forbidden":', "            if False:")]),
+    ("ae4", "a refused bearer clears the browser's cookie", "admin_events.py",
+     [("                r.clear_cookie = False", "                pass")]),
+    ("ae5", "an event later than the other service has answered for is shown, and the next is missed", "admin_events.py",
+     [("    cut = min(", "    cut = max(")]),
+    ("ae6", "two events at one time are split", "admin_events.py",
+     [('        events = [e for e in events if e["ts"] <= cut]\n', "        events = events[:limit]\n")]),
+    ("ae7", "a time to read on from is given while the core cannot answer", "admin_events.py",
+     [('None if core is None else max(cut, since or 0)', "max(cut, since or 0)")]),
+    ("ae8", "the core's answer is used unchecked", "http_events.py",
+     [("        if status == 200 and valid_answer(parsed, limit):", "        if status == 200:")]),
+    ("ae9", "a parameter given twice is accepted", "admin_events.py",
+     [("        if len(values) > 1:", "        if False:")]),
     # ---- the anonymous public map feed (public_map.py); these run only the feed's own tests ----
     ("pm1", "public map: a reception through a source that is not eligible counts", "public_map.py",
      [("        if source not in self.sources:\n            return False\n", "")]),
@@ -1361,6 +1406,7 @@ MUTANTS = [
 
 PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py", "tests/test_public_map_run.py",
                     "tests/test_public_map_fleet.py"]
+ADMIN_EVENTS_TESTS = ["tests/test_admin_events.py"]
 APP_TEST_TESTS = ["tests/test_app_test.py"]  # the app test endpoint's own tests; the rest of the suite never imports it
 # The isolation suite against the public core over HTTP and SSE (interop-marked: it starts the core on a socket).
 CORE_ISOLATION_TESTS = ["tests/test_core_isolation.py"]
@@ -1389,7 +1435,7 @@ def run_tests(paths=(), marker="not interop"):
 def old_selection(mid):
     """(pytest arguments, marker, entries it selects, entries of the suite it leaves out, narrowable) of a mutant
     before the coverage map: its group's test files, or the whole suite without the app test endpoint's tests."""
-    for prefix, tests in (("pm", PUBLIC_MAP_TESTS), ("at", APP_TEST_TESTS), ("ed", ENDPOINT_DISCOVERY_TESTS),
+    for prefix, tests in (("ae", ADMIN_EVENTS_TESTS), ("pm", PUBLIC_MAP_TESTS), ("at", APP_TEST_TESTS), ("ed", ENDPOINT_DISCOVERY_TESTS),
                           ("xg", EXCHANGE_TESTS)):
         if mid.startswith(prefix):
             return list(tests), "not interop", tests, (), True

@@ -123,7 +123,7 @@ Read answers are cached for at most `lookup_cache_s` (5 s), never past the calle
 
 An agent token ([`contracts/access-tokens/v1`](../contracts/access-tokens/v1/README.md)) lets a tool use the API as the Instance Admin who minted it, within the token's areas and its `read` or `write` access. The facade judges none of that: it passes the token to the session lookup, and the core answers and scopes every later call.
 
-- **Where.** Every route that takes a session accepts `Authorization: Bearer <token>` instead of the cookie: the Reader API's session routes, reads, writes and the event stream, and the observation routes, the stream's re-resolution included. The login routes, `/health` and the token routes do not (the token routes refuse it, below).
+- **Where.** Every route that takes a session accepts `Authorization: Bearer <token>` instead of the cookie: the Reader API's session routes, reads, writes and the event stream, and the observation routes, the stream's re-resolution included. The operator's reads (below) take one too. The login routes, `/health` and the token routes do not (the token routes refuse it, below).
 - **The header.** The scheme is `Bearer`, in any case, then one or more spaces and one RFC 6750 token (`[A-Za-z0-9._~+/-]+=*`). A header whose scheme is `Bearer` but which is not exactly that, or two `Authorization` headers when one is a bearer, is 401 `unauthenticated` with no lookup. A header of another scheme is not a bearer and is ignored, as before.
 - **One credential.** A request that carries both the session cookie and a bearer is refused 401 `unauthenticated` with no lookup and no change to the cookie, so the credential a request acts with is never ambiguous.
 - **The lookup** gets the token as `credential`, `credential_kind: agent_token`, the request's Origin and Sec-Fetch-Site as received, and never a CSRF token: a bearer is not an ambient credential, so there is no Origin or CSRF check for it. The answer must be a Caller with `credential: agent_token` (anything else fails closed, 503).
@@ -133,6 +133,35 @@ An agent token ([`contracts/access-tokens/v1`](../contracts/access-tokens/v1/REA
 - **The rate limit.** The core counts an agent token's calls per minute. Its 429 `rate_limited` (with `retry_after_s`) reaches the client as 429 `rate_limited`, retryable, with `Retry-After`. Reader API draft 20 declares that 429 on every operation that reads or writes data through the session (all but health, the login operations, `GET /session` and logout), and the facade's status table matches it.
 - **Revocation.** A revoked agent token arrives on the revocation feed with its id as `session_ref`. A stream open on it gets `session_revoked` and closes, as a session's does; nothing of it is cached to drop.
 - **Logs.** The token is never logged: the facade's log lines name an operation and an exception's class, never a header or a credential (a test captures every log line).
+
+### The operator's reads
+
+Five reads of two other contracts, for a tool that watches a Deployment, in [`operator_reads.py`](src/mecon_reader_backend/operator_reads.py). `create_app(lookup, core, config, operator_reads_core=)` mounts them; without the port they do not exist.
+
+| Route | Operation | Area |
+|---|---|---|
+| `GET /api/device-management/v1/jobs` (`?device_id=`) | `listJobs` | `fleet` |
+| `GET /api/device-management/v1/jobs/{job_id}` | `getJob` | `fleet` |
+| `GET /api/device-management/v1/enrolments` | `listEnrolments` | `fleet` |
+| `GET /api/device-management/v1/enrolments/{enrolment_id}` | `getEnrolment` | `fleet` |
+| `GET /api/admin/v1/status/brokers` | `getBrokerStatus` | `admin` |
+
+- **One area each.** An agent token without the route's area is 403 `forbidden` before the core is asked, and the core checks it again; no other area stands in for it. A browser session has no areas: the core decides what it sees.
+- **What is seen** is the core's answer: the account's own jobs, the enrolments it may read, and the broker status for an Instance Admin alone (403 `forbidden` to anyone else).
+- **The adapter** ([`http_operator_reads.py`](src/mecon_reader_backend/http_operator_reads.py), `HttpOperatorReads`) uses the core URL and the reader core's service token. Each 200 is checked against the contract's own schema ([`operator_read_schemas.py`](src/mecon_reader_backend/operator_read_schemas.py), generated) before it is passed on; anything else it cannot read is 503 `unavailable`, a core that does not serve the route included (one with no enrolment configured serves no enrolment route).
+- **Reads only.** No preview, apply, cancel or enrolment is served here, and no other route of the two contracts. A device's `reachability` and `last_seen` are in the Reader API's `GET /devices`.
+### The last log events
+
+`GET /api/admin/v1/events` (`readEvents` of [`contracts/admin-api/v1`](../contracts/admin-api/v1/README.md), served here beside `getBrokerStatus`), in [`admin_events.py`](src/mecon_reader_backend/admin_events.py), answers the newest log events of the core and of this facade as one list, optionally `since` a time, for one `device` or for one `request_id`. Its area is `admin`: an Instance Admin reads it with a session, or with an agent token that has the area and names no fleet.
+
+```sh
+curl -sS -H "Authorization: Bearer $TOKEN" "https://reader.example.org/api/admin/v1/events?device=$DEVICE_ID&limit=50"
+```
+
+- **What is kept.** Each process keeps its own newest events from info up in memory ([`logring.py`](src/mecon_reader_backend/logring.py), `--log-ring`), and loses them when it restarts. `sources` says for each since when it runs (`started_at`) and from when it still holds every event (`held_from`). A line the configured log level leaves out is not there either.
+- **Reading on.** Send the answer's `next_since` as the next `since`: no event is missed or repeated.
+- **Without the core.** A session gets the facade's events with the core shown `unavailable`. An agent token gets 503, because only the core knows whether the token names a fleet. [`http_events.py`](src/mecon_reader_backend/http_events.py) reads the core's events and checks every answer.
+- **One process.** With several facade or core processes behind one address, an answer holds the events of the ones that answered it.
 
 ### The token routes
 
@@ -220,6 +249,7 @@ An option wins over its variable. A malformed value (an unknown switch spelling,
   - any transport error.
 - **A refused service token** (401 `service_unauthorized`, on a lookup or on the feed) is a configuration fault, not an outage. It is still answered as `core_unavailable`, so the cookie is kept. It is logged at ERROR once when it starts and once when it stops, never once per request. Only a valid answer (a `Caller`, a `Denied`, or `subscribed` on the feed) ends it: a timeout, a 503 or a refused connection shows nothing about the token; a 503 is logged as a warning.
 - **`health_state`** is `unknown` until the core first answers, then `ok`, `unavailable` or `service_unauthorized`. `GET /health` reports it as `session_lookup`, a member the Reader API's `Health` schema allows, but only as `unknown`, `ok` or `unavailable`: `/health` is unauthenticated, so a refused token shows there as `unavailable` and is named only in the ERROR log. A lookup without that attribute, such as the fake, adds nothing.
+- **Which build answers.** `GET /version`, outside the API's prefix, answers `{"service": "mecon-reader-facade", "version", "commit", "built_at"}` without a session, from `VERSION`, `REVISION` and `BUILT_AT`, which the image build sets (`null` for a run from source). A proxy that forwards only the API does not show it, so `GET /health` also carries `facade_commit`, the same commit, beside `commit`, which is the core's. The start-up output names the build too.
 - **The client** is httpx with explicit timeouts. It ignores proxy settings from the environment, because the core is on the deployment's private network, over plain HTTP.
 
 ## HTTP core adapter
@@ -262,6 +292,7 @@ python -m pytest -q                 # Reader API, observation, session lookup, r
 python scripts/mutation.py          # mutants on the facade's own rules (the agent token's bearer path and the token routes included), the observation scope filters, the HTTP lookup, core and token adapters, the fake core's scoping and idempotency and the public map feed (its eligibility file, its fleet membership from the core and its off switch too); every one must be killed
 python scripts/mutation.py --all-tests c1   # every mutant runs its whole old selection (default: only the tests that reach its lines, then the old selection if it survives; MUTATION_ALL_TESTS=1 too)
 PYTHONPATH=src python -m mecon_reader_backend --world ../contracts/reader-api/v1/cases/worlds.json --port 8787 --origin http://127.0.0.1:8787
+python scripts/operator_read_schemas.py  # after a change to contracts/device-management/v1 or contracts/admin-api/v1: the same for the operator's reads
 python scripts/reader_core_schemas.py  # after a change to contracts/reader-core/v1/openapi.yaml: the adapter's copy of its schemas
 ```
 
@@ -285,12 +316,15 @@ PYTHONPATH=src python -m mecon_reader_backend --core-url http://core.internal:80
 | `--host` | `MECON_READER_HOST` | 127.0.0.1 |
 | `--origin` | `MECON_READER_ORIGIN` | http://127.0.0.1:8787 |
 | `--log-level` | `MECON_READER_LOG_LEVEL` | info |
+| `--log-ring` (how many of the facade's last log events are kept in memory, 1 to 20000) | `MECON_READER_LOG_RING` | 2000 |
 
 `--world` wins over `MECON_READER_CORE_URL` when both are set.
 
 **The log** is one JSON object per line on stderr: `ts`, `level`, `logger` and `msg`, then the fields of the event, such as `operation`, `status` or `error`. `--log-level` (debug, info, warn or error) sets the lowest level of the facade's own lines; the HTTP client and other libraries write from `warn` up whatever it is. A field named like a credential is written as `<refused>`. A usage error at start is plain text.
 
 The facade's own bounds on a lookup and a core call are set just above the adapters', so an adapter's timeout answers first.
+
+On SIGTERM the facade takes no new connection and gives open responses 8 s to finish. That is longer than a session lookup and a core call at their default bounds, and shorter than the 10 s a container gets by default. An event stream still open then is cut, and its client resumes with `Last-Event-ID`.
 
 ## App test endpoint
 

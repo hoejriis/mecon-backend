@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.29",
+  "contract": "mecon-reader-api/1",
   "synthetic": true,
   "group": "messaging",
   "cases": [

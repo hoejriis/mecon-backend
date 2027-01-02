@@ -115,6 +115,8 @@ class Driver(Protocol):
     async def native_upload(self, value: str) -> None: ...
     async def delete_account(self, user: str) -> None: ...
     async def native_observations(self, name: str) -> list[dict]: ...
+    async def receive_channel(self, identity: str, channel: str, sender_label: str, text: str,
+                              packet_hash: str | None = None) -> None: ...
 
 
 # The driver method behind each runner action; `act_async` maps the arguments.
@@ -127,6 +129,7 @@ DRIVER_METHODS = {
     "session-authority-down": "session_authority", "session-authority-up": "session_authority",
     "set-reachability": "set_reachability", "read-inventory": "read_inventory", "expire-device-writes": "expire_device_writes",
     "expire-invites": "expire_invites", "native-upload": "native_upload", "delete-account": "delete_account",
+    "receive-channel": "receive_channel", "receive-channel-hash": "receive_channel",
 }
 
 
@@ -340,6 +343,9 @@ class InteropReplay(Replay):
             self.captures[step["capture"]] = await d.unissued_request_id(int(args["age_s"]))
         elif name == "set-switch":
             await d.set_switch(args["switch"], args["value"])
+        elif name in ("receive-channel", "receive-channel-hash"):
+            await d.receive_channel(args["identity"], args["channel"], args["sender_label"], args["text"],
+                                    args.get("packet_hash"))
         elif name == "native-upload":
             await d.native_upload(args["value"])
         elif name == "delete-account":

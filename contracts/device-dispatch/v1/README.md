@@ -2,7 +2,7 @@
 
 How the Backend turns a request into a **typed command** for one device, which separate facts it keeps about each **attempt** to run it, over which **route** an attempt's bytes reach the device, when a device's answer counts, and why an uncertain attempt is never sent a second way while its delivery is open. The job that wraps a command (its state, claim, restart and cancellation) is the [job lifecycle](../../job-lifecycle/v1/README.md) contract; this one is what that contract signs, sends and reads back.
 
-**Status: draft, version `1.0.0-draft.3`.** The catalogue is a synthetic subset: it fixes the shape of an entry and the rules around it, and a real catalogue adds ops by pull request. The fixtures are synthetic: no real device, key, host or user appears in them. Signing, key custody and the wire encoding of a command are outside this contract: an attempt's signed bytes are an opaque value here.
+**Status: draft, version `1.0.0-draft.5`.** The catalogue is a synthetic subset: it fixes the shape of an entry and the rules around it, and a real catalogue adds ops by pull request. The fixtures are synthetic: no real device, key, host or user appears in them. Signing, key custody and the wire encoding of a command are outside this contract: an attempt's signed bytes are an opaque value here.
 
 | File | What it is |
 | --- | --- |
@@ -37,7 +37,7 @@ There is no door for "send any op". A command is `{ "op": ..., "args": {...} }` 
 - `status_read`: the internal op the Backend uses to ask the device where a job of this op stands: `job.get` for the job ops and `message.get` for `message.send`; null for the internal ops;
 - `args`: a closed JSON Schema (`additionalProperties` is false, required args are listed).
 
-The synthetic catalogue holds `contact.put`, `contact.remove`, `message.send`, `packet.transmit`, `config.apply`, `device.reboot`, `status.get`, `link.reset`, `job.cancel`, `job.get` and `message.get`. Beside the ops it lists `relay_roles`, the device roles that may carry a relayed delivery as its gateway (section 7.2). The last three are internal: the Backend signs them to manage a job it already has, and a caller cannot request them. A `job.cancel` is a signed request and takes a job number of its own. **A `job.get` is a plain read:** it carries no job number of its own and no signature-bound job id, it takes no place in the job number sequence, and `target_job_number` only names the job it reads.
+The synthetic catalogue holds `contact.put`, `contact.remove`, `message.send`, `packet.transmit`, `config.apply`, `device.reboot`, `status.get`, `link.reset`, `deployment.authority_update`, `job.cancel`, `job.get`, `message.get` and `rf.request`. Beside the ops it lists `relay_roles`, the device roles that may carry a relayed delivery as its gateway (section 7.2). The last four are internal: the Backend signs them itself, and a caller cannot request them. The first three of them manage a job it already has; `rf.request` carries a `lora_relay` delivery to its gateway (section 7.5). `deployment.authority_update` is internal as well, but is not signed by the Backend at all (section 1.1). A `job.cancel` is a signed request and takes a job number of its own. **A `job.get` is a plain read:** it carries no job number of its own and no signature-bound job id, it takes no place in the job number sequence, and `target_job_number` only names the job it reads.
 
 **A message is not a job.** On the device `message.send` lives in a separate table of 8 slots held in RAM, and a `job.get` for it always answers `unknown-job`. Its status read is **`message.get`** with `{"message": <identity>}` (here `msg_<n>`, the attempt's job number). It is a plain read like `job.get`: no job number of its own. A Backend never reads a `message.send` with `job.get`.
 
@@ -51,6 +51,22 @@ A command is checked **before anything is signed**, against the device's role. T
 | `invalid_args` | `args` is missing, has an extra or missing field, or breaks the op's schema; or the command has a key besides `op` and `args`. |
 
 A refused command is `invalid` at the job lifecycle's create, and nothing is created, signed or sent. The reason is for the Backend's own use: an error body never says which check failed.
+
+### 1.1 The un-numbered, unsigned ops
+
+`deployment.authority_update` delivers the Deployment's authority set, with any root rotation statements before it, to a device that already holds a Deployment record. It differs from every other op in four ways, and the catalogue says so with `numbered` false, `signed` false and `routes`:
+- **It is already signed.** The request carries the set and its signature (and each rotation statement with its signature), made by the Deployment's authority key itself. The Backend adds no manager signature and no wrapper, and stores and delivers the request text exactly as it built it. The job store never passes it to the signer.
+- **It has no job number.** It takes no place in the device's job number sequence, so no replay guard of a job number protects it. Delivering the identical bytes again never applies a set twice: the device answers a set it already holds with `ok` and writes nothing. **A request with rotations differs.** The device checks them against its key as it is now, so once it has applied the request it refuses the same bytes with `untrusted_authority_key`. A refusal therefore proves that nothing ran only when the request was delivered once (section 3).
+- **Only the Backend requests it.** It is `internal`: a caller's request for it is refused `internal_op`, and no caller route and no agent route creates it.
+- **It goes over `direct` or `reader_bridge` only,** never `lora_relay` (`relay` is false), and a gateway named for it is refused `not_relayable`.
+
+The args are `authority_set`, `authority_set_sig` and, when the device is behind, `rotations` (1 to 8 statements, oldest first, each `{rotation, sig}`). **The Backend refuses before anything is sent** with `device_needs_cable` (the device is ahead of the Deployment, more than 8 epochs behind, or holds a key the statements do not continue) and `foreign_deployment` (the device belongs to another Deployment); the device refuses with its own codes (`bad_authority_set`, `untrusted_authority_key`, `bad_authority_signature`, `wrong_deployment`, `stale_revision`, `deployment_record_corrupt`), each under `refused`.
+
+`deployment.get` reads the device's Deployment record and is un-numbered and unsigned in the same way, `internal` and over `direct` or `reader_bridge` only. It takes no args and changes nothing. **It is sent plain, not signed by the manager:** the device answers it to any caller, and refuses a signed request that names a newer authority revision than it holds (`authority_revision_ahead`), which is exactly the device this read is for.
+
+**The record in an answer.** The `ok` answer to `deployment.get` carries `deployment`: `state` (`provisioned`, `none` or `corrupt`) and, when it is `provisioned`, the `deployment_id`, `authority_epoch` and `authority_revision` the device holds. The `ok` answer to `deployment.authority_update` carries it too when the device gave it. The Backend keeps the latest record of each device, and it is what tells the Backend whether a device is behind.
+
+**When the Backend reads and updates.** It reads a device it holds no record for, and one whose last `deployment.authority_update` or `deployment.get` ended after the record was taken, whatever the outcome. It updates a device whose record is of this Deployment and behind the set the Backend holds. One such request to a device is open at a time, and after one that did not help the next waits an hour, then twice as long each time, at most a day.
 
 ## 2. Dispositions
 
@@ -73,6 +89,14 @@ A set `signed`, `transport_accepted` or `acked` never changes, and `rf_transmitt
 `schemas/result.schema.json`. A device answer carries `signed_by` (the device whose signature verified, or null when none does), the `request_id` and `job_number` it answers, and the answer as the device sends it: a `status` and, depending on it, an `error` code or a job `state`. For a `job.get` the job number is the one of the job it reads, since the read has none of its own. **A request id is also the device request's `id`:** it has the form `rq-<n>` (at most 32 characters of `[0-9A-Za-z._:-]`, no underscore), the pattern of `schemas/result.schema.json`.
 
 **A result is applied to an attempt only when** it is signed by the attempt's own device, and names that attempt's request id and the job number the attempt carries for that device. Anything else is **ignored and counted** (`ignored_results`), never applied: an unsigned result, one signed by another device, one naming another request id, one naming another job number, an answer that is not well formed (below), and a state the attempt's op cannot have (section 4). An attempt that was never signed has no request id to answer.
+
+**An un-numbered op** (section 1.1) has no job number to name, so its answer belongs to it only when it is signed by the attempt's own device, names its request id **and its op**, and carries no job number. An answer with the right request id and another op is a different request's answer (a bridge that withholds a request cannot answer it with an earlier result of the same id), and one that carries a job number is not an answer to it: both are ignored and counted. **The status decides, and the error code is only recorded:**
+- `ok` is final and ends the attempt `device_final`. It has no `state`: on the wire the device's result holds its Deployment record, whose own `state` (`provisioned`) is not a job state.
+- `refused`, `invalid`, `unknown-op` and `unsupported-version` prove nothing ran when the request was delivered once. After more than one delivery the device may have applied an earlier one, so the job ends `unknown`.
+- `failed` can follow the device's write (`storage`, `result-expired`), so the job ends `unknown`, never `failed`.
+- `busy` (`rate-limited`, `no-memory`, `marks`) leaves the request standing for the next delivery.
+
+Reading the device's record with `deployment.get` is what settles an `unknown`. The job itself stays `unknown`; the device's record then says what the device holds. `deployment.get` changes nothing, so every answer to it but `ok` and `busy` means nothing ran, and an `ok` without a well-formed record is ignored and counted. **The same answer applied twice is recorded once:** once an answer that is not a plain `busy` has been applied, a later answer to the request is ignored and counted.
 
 **Statuses:** `ok`, `refused`, `invalid`, `unknown-op`, `unsupported-version`, `busy` and `failed`. Their meaning, with the error codes:
 
@@ -191,6 +215,21 @@ The gateway's own answer to `rf.request` is a **relay answer**, kept on the deli
 
 A relay answer **never** sets `device_answered`, never ends the job and never counts as "nothing ran" for the target. **The only result is the target's own:** its signed answer, carried back verbatim, is applied by section 3 exactly as a direct answer (signed by the target, naming its request id and its job number). A reply signed by the gateway, or by anyone else, is ignored and counted.
 
+**The gateway's request.** Each `lora_relay` delivery is one `rf.request` of its own, signed by the Backend for the gateway: a new request id, the gateway's next job number, `to` the target's node key and `message` the target's stored bytes, unchanged. It is numbered and stored with the delivery before it is sent, over the gateway's own link, and it is sent once. The Backend sends no `slot` and no `xid`, so it goes point to point as a new radio message. The gateway's answer is read only when the gateway signed it and it names that request id and job number:
+
+| The gateway answers | Relay answer |
+| --- | --- |
+| `ok` with a result `{"xid", "frames"}` | `relay_accepted` |
+| `busy` with a result `{"wait_s"}` (error `duty`) | `relay_busy` with that `wait_s`, at most 3600 |
+| `busy` without a `wait_s` (another message is being sent, or no memory) | `relay_busy` with a `wait_s` of 30 |
+| `refused` with error `replay` and its `mark` | `relay_busy` with a `wait_s` of 1; the gateway's next job number is above the mark |
+| `invalid` with error `too-large` | `relay_refused` `too-large` |
+| `unknown-op` | `relay_refused` `unknown-op` |
+| any other `refused` or `invalid`, or `unsupported-version` | `relay_refused` `not-eligible` |
+| `failed`, or `ok` without that result | none: it does not say whether anything was transmitted, so the delivery stays open to its deadline |
+
+A gateway whose link refused the `rf.request` before it was sent settles the delivery `ineligible`. Once it was sent, a gateway that goes offline before it answers leaves the delivery open to its deadline, because it may have transmitted.
+
 ### 7.6 Never sent twice while uncertain
 
 - **The bytes never change.** A route change is a **re-delivery of the identical stored bytes** (job lifecycle contract, section 7): never a re-sign, never a new job number.
@@ -220,7 +259,7 @@ Not decided by this draft:
 - whether a Repeater may relay (today `rf.request` is a Companion op);
 - the real name of the connectivity reset op, here `link.reset`, and whether `device.reboot` is on the firmware's LoRa list (it is not yet);
 - the deadlines and the hourly budget, to be measured on the slowest radio preset;
-- the relay answers here are what the Backend reads from the gateway; their wire form is the firmware contract's.
+- the relay answers of section 7.5 are read from the firmware contract's answers to `rf.request`; no fixture here replays the wire form.
 
 ## 8. The fixtures' rules
 
@@ -228,6 +267,7 @@ The validator checks:
 - **Catalogue:** every op once, with a valid closed args schema, roles, `changes_state`, `internal` and `relay`, and named in this README; no radio send of its own is relayable; `relay_roles` lists device roles.
 - **I:** the replay equals `expect` at every step; every `dispositions` document fits its schema; broker acceptance never changes the device answer; a set disposition never changes; `acked` exists only for a direct message; a radio disposition exists only for a radio op; nothing is accepted by a transport before it is signed.
 - **J:** every case's verdict equals the replay, and every catalogue op is accepted by at least one case and every refusal reason is shown by one.
+- **I and the un-numbered op:** an attempt has a job number exactly when its op is numbered; every result fits `schemas/result.schema.json` unless its step says `ill_formed`, and then it does not; the fixture shows the answer matched by request id and op, a result of another op under the same id, one with a job number and one of another device ignored, and the same answer twice recorded once.
 - **K:** each case fails its schema.
 - **L:** each run's replay equals `expect`; origins never repeat and one round adds at most one; a further origin comes only after the previous one ended without transmitting, or when the window or the Companion's 120 seconds had run out; nothing is scheduled after the scheduling closed; a native ACK closes only a direct message and cancels only Repeater origins that had not transmitted, never the Companion; a cancel is given up only 300 seconds after the ACK; every origin result appears.
 - **M:** each run's replay equals `expect`, and, as properties of every step apart from the replay: the deadlines are 60, 60 and 120 seconds and the order lists every device; every delivery fits its schema, its deadline is its route's, `via` goes with `lora_relay` only, and a delivery's route, time and deadline never change, nor its relay answer, `transport_accepted` or `settled` once set; the request id, job number and bytes of an attempt never change, and every handover carries them; a delivery goes out only on a `deliver` step and only when no other delivery of the attempt is open, and `delivery_open` is reported exactly then; the route is the first eligible one (`direct` only while the target's link is up, `reader_bridge` only while it is down and a Reader session of the owner or assigned user holds a link that proved the target's node key, `lora_relay` only when neither is eligible, for a relayable op, through an active, online gateway of the target's fleet and of a relay role, the named one when one is named, else the first of the order); no gateway is asked within its relay wait, beyond its hourly budget or after it refused the attempt; `not_relayable`, `ineligible` and `no_route` are given exactly when their conditions hold; a delivery is settled `deadline_passed` only at or after its deadline and is never open past it, `ineligible` only on a change of the world before a transport took it, `relay_busy` and `relay_refused` only on that relay answer; a relay answer never moves `device_answered` or the attempt's end; `device_answered` and the end move only on a result signed by the target that names its request id and job number, and any other result is ignored and counted; `nothing_ran` only after an answer that proves it; the attempt's `transport_accepted` is its first delivery's.

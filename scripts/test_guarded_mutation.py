@@ -108,6 +108,44 @@ class TheList(unittest.TestCase):
         self.assertEqual(problems, [])
 
 
+class Load(unittest.TestCase):
+    """One file per mutation script (Issue #403)."""
+    ONE = 'version: 1\ncomponent: x\npath: p.py\nkind: python\nguarded:\n  - group: a\n    ids: [a1]\n    reason: "auth"\n'
+
+    def load(self, files, old=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "lists").mkdir()
+            for name, text in files.items():
+                (root / "lists" / name).write_text(text)
+            if old:
+                (root / "old.yml").write_text("version: 1\nscripts:\n")
+            keep = g.LISTS, g.OLD_LIST
+            g.LISTS, g.OLD_LIST = root / "lists", root / "old.yml"
+            try:
+                return g.load()
+            finally:
+                g.LISTS, g.OLD_LIST = keep
+
+    def test_each_file_is_one_script_named_by_the_file(self):
+        got = self.load({"b.yml": self.ONE, "a-c.yml": self.ONE, "README.md": "# not a list\n"})
+        self.assertEqual(list(got), ["a-c", "b"])
+        self.assertEqual(got["b"], {"component": "x", "path": "p.py", "kind": "python",
+                                    "guarded": [{"group": "a", "ids": ["a1"], "reason": "auth"}]})
+
+    def test_the_old_single_file_an_empty_directory_and_a_file_without_a_version_are_errors(self):
+        for files, old in (({"b.yml": self.ONE}, True), ({}, False), ({"b.yml": self.ONE.replace("version: 1\n", "")}, False)):
+            with self.assertRaises(ValueError):
+                self.load(files, old)
+
+    def test_every_python_mutation_script_in_the_repository_has_a_file(self):
+        listed = {e["path"] for e in g.load().values()}
+        found = {str(p.relative_to(g.REPO)) for p in g.REPO.glob("*/scripts/mutation*.py")
+                 if "MUTANTS" in p.read_text("utf-8") and "__main__" in p.read_text("utf-8")}
+        self.assertGreaterEqual(len(found), 8)
+        self.assertEqual(found - listed, set())
+
+
 class Rotation(unittest.TestCase):
     """The nightly rotation through the mutants outside the guarded list (Issue #337)."""
     ORDER = [f"m{k}" for k in range(30)]

@@ -14,7 +14,7 @@
   "properties": {
     "contract": {
       "type": "string",
-      "pattern": "^mecon-reader-api/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"
+      "pattern": "^mecon-reader-api/\\d+$"
     },
     "synthetic": {
       "const": true

@@ -2,7 +2,7 @@
 
 How the Backend runs one caller's request that one device run one typed command, asynchronously: what is committed before it answers, the states the job passes through, how a worker claims it and delivers signed bytes at most once per attempt, what a restart may and may not repeat, what ends a job, and who may see it. The commands themselves, the dispositions of an attempt and the correlation of device results are the [device dispatch](../../device-dispatch/v1/README.md) contract. Which of several peers delivers a job's attempt, and that no other peer does, is the shared [cross-peer sends](../../cross-peer-sends/v1/README.md) rule; this contract states what one peer does.
 
-**Status: draft, version `1.0.0-draft.2`.** The text is derived from a Backend's handling of device requests. Statements marked **(observed)** describe that implementation today and are SHOULD here; section 11 lists where it falls short. The fixtures are synthetic: no real caller, device, key, host or tracker reference appears in them. How bytes are signed and which transport carries them are outside this contract: signed bytes are an opaque value, and a delivery is one handover to a transport.
+**Status: draft, version `1.0.0-draft.3`.** The text is derived from a Backend's handling of device requests. Statements marked **(observed)** describe that implementation today and are SHOULD here; section 11 lists where it falls short. The fixtures are synthetic: no real caller, device, key, host or tracker reference appears in them. How bytes are signed and which transport carries them are outside this contract: signed bytes are an opaque value, and a delivery is one handover to a transport.
 
 | File | What it is |
 | --- | --- |
@@ -20,14 +20,15 @@ How the Backend runs one caller's request that one device run one typed command,
 | `fixtures/B-idempotent-create.json` | Fixture B: idempotent create, a conflicting reuse of the key, and reads scoped to the creator. |
 | `fixtures/C-crash-and-second-worker.json` | Fixture C: a crash mid-dispatch; a second worker re-delivers the same bytes after the lease lapses. |
 | `fixtures/D-no-answer-unknown.json` | Fixture D: no answer ends `unknown` at 3600 s from signing, never `failed`; plain reads every 300 s; a device that lost the job. |
-| `fixtures/E-nothing-ran.json` | Fixture E: what each device answer proves: refusals, `busy`, `replay` and its mark, `duplicate`, device-reported `unknown`, and the expiry bound. |
+| `fixtures/E-nothing-ran.json` | Fixture E: what each device answer proves: refusals, `busy`, `replay` and its mark, `duplicate`, device-reported `unknown` and the expiry bound. |
 | `fixtures/F-cancel.json` | Fixture F: cancel before dispatch, and after dispatch only once the device has acknowledged, in a cancellable state, with no other request open. |
 | `fixtures/G-authority.json` | Fixture G: authority re-checked before every delivery. |
 | `fixtures/H-forged-and-late.json` | Fixture H: forged results, a result for another device and late results, ignored and counted. |
 | `fixtures/I-message-status-read.json` | Fixture I: a message is read with `message.get`, never `job.get`: found and settled, and not found and left to the abandon deadline. |
+| `fixtures/J-abandon-after-busy.json` | Fixture J: the abandon deadline after a `busy`: `refused` when every delivery was answered `busy`, `unknown` when one may have left without an answer. |
 | `fixtures/K-invalid.json` | Fixture K: documents the schemas reject. |
 
-`npm test` in `contracts/` validates every schema and fixture. It replays fixtures A to I through `job-lifecycle-reference.mjs`, a reference model written from this README (it uses the device dispatch reference for commands, dispositions and correlation), and compares every step's response, deliveries, ignored count and job views exactly. It also checks the rules of section 10 on every step, fails when a fixture or schema file is not referenced here, when a fixture names another version than this one, and when no fixture covers a step kind. `scripts/gen-job-dispatch-fixtures.mjs` regenerates the scripted fixtures' expected outputs; a changed expectation is reviewed by hand, and a second implementation replaying the same fixtures is what checks the reference.
+`npm test` in `contracts/` validates every schema and fixture. It replays fixtures A to J through `job-lifecycle-reference.mjs`, a reference model written from this README (it uses the device dispatch reference for commands, dispositions and correlation), and compares every step's response, deliveries, ignored count and job views exactly. It also checks the rules of section 10 on every step, fails when a fixture or schema file is not referenced here, when a fixture names another version than this one, and when no fixture covers a step kind. `scripts/gen-job-dispatch-fixtures.mjs` regenerates the scripted fixtures' expected outputs; a changed expectation is reviewed by hand, and a second implementation replaying the same fixtures is what checks the reference.
 
 Fixture letters are per contract; the device dispatch contract has its own fixtures.
 
@@ -155,7 +156,7 @@ A job that the device has opened (`running`) is not re-delivered; it is only rea
 
 **Expiry bounds dispatch only.** `expires_at` ends a job that was never dispatched, `expired`, whether or not a signed attempt exists. It never ends a dispatched job, and it bounds the one new attempt of a `replay`.
 
-**The abandon deadline ends a dispatched job in `unknown`, never `failed`.** When 3600 seconds (the default) have passed **since the current attempt was signed** and nothing settled the job, it is `unknown`: the Backend does not know what the device did. The deadline counts from signing, not from the first delivery; in practice signing and the first delivery are seconds apart, and the bytes are stored in between. `failed` is only ever the device's own word. **(observed: the Backend ends an unanswered request `failed` with "no answer"; see section 11.)**
+**The abandon deadline ends a dispatched job in `unknown`, never `failed`.** When 3600 seconds (the default) have passed **since the current attempt was signed** and nothing settled the job, it is `unknown`: the Backend does not know what the device did. The deadline counts from signing, not from the first delivery; in practice signing and the first delivery are seconds apart, and the bytes are stored in between. `failed` is only ever the device's own word. **One end is known instead:** when every delivery that went out was answered with a plain `busy`, over any transport, nothing of the job can have run, and at the deadline it ends `refused`, reason `nothing_ran`, device status `busy`. A delivery the transport refused before it was sent does not count as one that went out. One delivery that may have left without an answer, before or after a `busy`, keeps the end `unknown`: an answer names the request, not the delivery. **(observed: the Backend ends an unanswered request `failed` with "no answer"; see section 11.)**
 
 ## 8. Cancellation and the authority re-check
 

@@ -1,7 +1,7 @@
 // Generates profile.json: the contract's data, with the classes and the numbers taken from the reference. Run by gen-access-tokens.mjs.
 import { emit } from './common.mjs';
 import {
-  CONTRACT_VERSION, SESSION_LOOKUP_VERSION, CLASSES, CLASS_LIFETIMES, EXPIRY_FLOOR_S, AREAS, ACCESS, RATE_DEFAULT_PER_MIN, RATE_CAP_PER_MIN,
+  CONTRACT_VERSION, SESSION_LOOKUP_MAJOR, CLASSES, CLASS_LIFETIMES, EXPIRY_FLOOR_S, AREAS, ACCESS, RATE_DEFAULT_PER_MIN, RATE_CAP_PER_MIN,
   LAST_USED_GRANULARITY_S, SECRET_BITS, SECRET_PATTERN, LABEL_MAX, REVOKE_REASONS, AUDIT_ACTIONS, ERRORS,
 } from '../../access-tokens-reference.mjs';
 
@@ -20,7 +20,7 @@ const rules = [
   ['at-revoke-signal', 'A revoked agent token ends on the session lookup\'s revocation feed with its id as `session_ref` and the reason `revoked`. A hold socket open on a revoked bridge or connector token gets `{"type":"refused","reason":"connector token revoked"}` and close 1008, as connector-hold/v1 says.'],
   ['at-cascade', 'Revoking a device\'s enrolment and retiring a device revoke every token bound to the device, whoever minted it; disabling an account revokes every token it minted; removing a person\'s role in a fleet or ending their assignment of a device revokes the device tokens they minted, as `at-minter-lost-role` says. Each is revoked in the same step as the change, with its own audit entry and its signal, the reason `enrolment_revoked`, `device_retired`, `account_disabled` or `minter_lost_role`. These are how an owner or an Instance Admin cuts off a device token another person minted.'],
   ['at-live-check', 'Every use re-checks the token against the tables as they are then: not expired (a token is good before its expiry and not at it), not revoked, and its binding still valid. Nothing is cached, so a change is seen by the next use.'],
-  ['at-agent-live', 'An agent token\'s binding holds while the minting account is enabled and an Instance Admin. It opens the facade\'s routes in its areas, as that account; a route in another area, or a write with a `read` token, is 403 `forbidden`.'],
+  ['at-agent-live', 'An agent token\'s binding holds while the minting account is enabled and an Instance Admin. It opens the facade\'s routes in its areas, as that account; a route in another area, or a write with a `read` token, is 403 `forbidden`. Each route belongs to exactly one area and no other area stands in for it, `admin` included.'],
   ['at-bridge-live', 'A bridge token\'s binding holds while its minter is enabled and still holds the device as its assigned user, an owner of its fleet or an Instance Admin, and the device is enrolled. A relation lost without a revocation (an Instance Admin role withdrawn, the device moved to another fleet) stops the token with the refusal an unknown token gets.'],
   ['at-connector-live', 'A connector token\'s binding holds while its minter is enabled and still an owner of the device\'s fleet or an Instance Admin, and the device is enrolled. A minter who loses that role stops the token with the refusal an unknown token gets.'],
   ['at-opens', 'Each class opens its own surface and nothing else: an agent token the facade\'s API routes (never a hold socket or a DFU fetch); a bridge token its device\'s hold socket (never another device\'s, the DFU fetch or the API); a connector token its device\'s hold socket and the DFU package fetch of an open job of that device (never the API).'],
@@ -32,7 +32,7 @@ const rules = [
   ['at-fleet-bound', 'A mint may name one fleet, which must exist (404 `not_found`). That token opens nothing outside the fleet: an agent token sees only the fleet\'s devices (404 `not_found` for any other), and a bridge or connector token\'s device must be in it, at the mint (422 `fleet_mismatch`) and at every use.'],
   ['at-minter-lost-role', 'When a person\'s role in a fleet is removed, every bridge and connector token they minted for that fleet\'s devices is revoked in the same transaction; when a person\'s assignment of a device ends (ended, or the device assigned to someone else), every bridge and connector token they minted for that device is. Any minter: an owner, an Instance Admin or the assigned user. One audit entry per token, the reason `minter_lost_role`, the refused frame on an open hold socket. The tokens they minted for another fleet\'s or another device\'s devices, and those other people minted, are kept.'],
   ['at-fleet-transferred', 'When a fleet is transferred (its owners change by transfer), every bridge and connector token for the fleet\'s devices is revoked in the same transaction, whoever minted it, an Instance Admin included, with the reason `fleet_transferred` and one audit entry per token. Agent tokens and other fleets are not touched.'],
-  ['at-lookup-agent', `A facade that receives \`Authorization: Bearer <token>\` passes it to the session lookup with \`credential_kind: agent_token\` (session-lookup/v1 ${SESSION_LOOKUP_VERSION}). The core answers a \`Caller\` with \`credential: agent_token\`, the token id as \`session_ref\` and every capability outside the token's areas \`forbidden\`; a device token, an unknown, expired or revoked agent token, or an agent token sent as a cookie, is \`unknown\`.`],
+  ['at-lookup-agent', `A facade that receives \`Authorization: Bearer <token>\` passes it to the session lookup with \`credential_kind: agent_token\` (session-lookup/v1, major ${SESSION_LOOKUP_MAJOR}). The core answers a \`Caller\` with \`credential: agent_token\`, the token id as \`session_ref\` and every capability outside the token's areas \`forbidden\`; a device token, an unknown, expired or revoked agent token, or an agent token sent as a cookie, is \`unknown\`.`],
   ['at-lookup-scope', 'A `write` lookup with a `read` agent token is `Denied` with the reason `out_of_scope`.'],
   ['at-lookup-no-csrf', 'An agent token is not an ambient credential: its lookup checks no Origin and no CSRF token, and returns no CSRF token. The facade never sets a cookie for it.'],
 ].map(([id, text]) => ({ id, text }));
@@ -54,7 +54,7 @@ const profile = {
   version: CONTRACT_VERSION,
   status: 'Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the token tables, never a real Backend, socket or database.',
   builds_on: { session_lookup: 'session-lookup/v1', connector_hold: 'connector-hold/v1', admin_api: 'admin-api/v1', settings_scopes: 'settings-scopes/v1' },
-  session_lookup_version: SESSION_LOOKUP_VERSION,
+  session_lookup_major: SESSION_LOOKUP_MAJOR,
   classes: CLASSES.map((cls) => ({
     class: cls,
     minted_by: { agent: ['instance_admin'], bridge: ['assigned_user', 'fleet_owner', 'instance_admin'], connector: ['fleet_owner', 'instance_admin'] }[cls],

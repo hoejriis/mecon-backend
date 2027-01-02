@@ -2,7 +2,7 @@
  "fixture": "I",
  "title": "A message is not a job: its status is read with message.get, never job.get; a found entry settles like any state, a not found one settles nothing; a time-out is not final; a channel message ends at transmitted",
  "kind": "lifecycle",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "devices": {

@@ -93,7 +93,7 @@ for (const [dir, name] of ALL) {
 // Files
 
 test('worlds.json must name the document version', () => {
-  failsOnly(check(editJson('worlds.json', (w) => { w.contract = 'mecon-reader-api/0.0.1'; })), /cases\/worlds\.json names mecon-reader-api\/0\.0\.1, the document is mecon-reader-api\//);
+  failsOnly(check(editJson('worlds.json', (w) => { w.contract = 'mecon-reader-api/0'; })), /cases\/worlds\.json names mecon-reader-api\/0, the document is mecon-reader-api\/1$/);
 });
 
 test('a directory with no case files fails', () => {
@@ -111,7 +111,11 @@ test('a case file must match cases.schema.json, and is then skipped', () => {
 });
 
 test('a case file must name the document version', () => {
-  failsOnly(check(editJson('session.json', (d) => { d.contract = 'mecon-reader-api/0.0.1'; })), /cases\/session\.json names mecon-reader-api\/0\.0\.1, the document is/);
+  failsOnly(check(editJson('session.json', (d) => { d.contract = 'mecon-reader-api/0'; })), /cases\/session\.json names mecon-reader-api\/0, the document is/);
+});
+
+test('a draft bump of the Reader API document needs no change to the cases', () => {
+  passes(check(editDoc((d) => { d.info.version = '1.0.0-draft.999'; })));
 });
 
 test("a case file's group must be its file name", () => {

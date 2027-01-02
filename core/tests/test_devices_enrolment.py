@@ -305,14 +305,110 @@ def test_the_jobs_ports_read_the_enrolled_id_and_open_answers_with_the_enrolled_
     ok = {"v": 1, "id": "rq-4", "status": "ok", "result": {"state": "applied"}, "op": "device.reboot", "job_id": 7,
           "usig_boot": 3, "usig_seq": 10}
     assert v.open(device, MADE_UP.result(ok).encode()) == {"signed_by": device, "request_id": "rq-4",
-                                                          "job_number": 7, "status": "ok", "state": "applied"}
+                                                          "job_number": 7, "status": "ok", "state": "applied", "boot": 3}
     refused = {"v": 1, "id": "rq-5", "status": "refused", "error": "replay", "result": {"mark": 12},
                "op": "device.reboot", "job_id": 8, "usig_boot": 3, "usig_seq": 11}
     assert v.open(device, MADE_UP.result(refused).encode())["mark"] == 12
+    # a gateway's own answer to an rf.request names no job state: whether it took the bytes, how long to wait, or why not
+    rf = {"v": 1, "id": "rq-6", "op": "rf.request", "job_id": 9, "usig_boot": 3, "usig_seq": 12}
+    said = {"signed_by": device, "request_id": "rq-6", "job_number": 9}
+    for sent, read_as in (
+            ({"status": "ok", "result": {"xid": 0, "frames": 4}}, {"status": "ok", "relayed": True}),
+            ({"status": "ok", "result": {"xid": 0}}, {"status": "ok"}),
+            ({"status": "ok", "result": {"xid": True, "frames": 4}}, {"status": "ok"}),
+            ({"status": "ok", "result": {"state": "applied", "relayed": True}}, {"status": "ok"}),
+            ({"status": "ok"}, {"status": "ok"}),
+            ({"status": "busy", "error": "duty", "result": {"wait_s": 41}},
+             {"status": "busy", "error": "duty", "wait_s": 41}),
+            ({"status": "refused", "error": "replay", "result": {"mark": 12}},
+             {"status": "refused", "error": "replay", "mark": 12})):
+        assert v.open(device, MADE_UP.result({**rf, **sent}).encode()) == {**said, **read_as}, sent
     assert v.open(device, NODE.result(ok).encode()) is None                  # another device's key
     assert v.open(unenrolled, MADE_UP.result(ok).encode()) is None           # no enrolled key
     assert v.open(device, MADE_UP.result(ok).replace('"job_id":7', '"job_id":9')
                   .encode()) is None                                           # a byte changed after signing
     assert v.open(device, MADE_UP.result({**ok, "ev": "logs"}).encode()) is None  # an event is not opened
+    # the firmware answers a reboot with an empty result: its acknowledgement, in the start it signed
+    ack = {**ok, "result": {}}
+    assert v.open(device, MADE_UP.result(ack).encode()) == {"signed_by": device, "request_id": "rq-4", "job_number": 7,
+                                                           "status": "ok", "state": "accepted", "boot": 3}
+    for other in ({**ack, "op": "config.apply"}, {**ack, "result": {"scope": "x"}}, {**ack, "result": None}):
+        assert v.open(device, MADE_UP.result(other).encode()) is None, other
+    # the answer to a hello names no job and says the counter it was signed under
+    hello = {"v": 1, "id": "rq-6", "status": "ok", "result": {"interface": "1.0", "epoch": 4}, "op": "hello",
+             "usig_boot": 4, "usig_seq": 1}
+    assert v.open(device, MADE_UP.result(hello).encode()) == {"signed_by": device, "request_id": "rq-6",
+                                                             "job_number": None, "status": "ok", "hello": True, "boot": 4}
+    assert v.open(device, NODE.result(hello).encode()) is None
+    for bad in ({"result": {"epoch": 5}}, {"result": {}}, {"result": [4]}, {"usig_boot": True, "result": {"epoch": True}},
+                {"usig_boot": "4", "result": {"epoch": "4"}}, {"status": "busy"}, {"job_id": 7}, {"id": "6"},
+                {"op": "status.get"}):
+        assert v.open(device, MADE_UP.result({**hello, **bad}).encode()) is None, bad
     w.conn.execute("UPDATE devices_devices SET lifecycle = 'revoked' WHERE device_id = ?", (device,))
     assert DeviceTopicIds(read).topic_ids() == {}
+
+
+RECORD = {"state": "provisioned", "deployment_id": "ab" * 16, "authority_epoch": 2, "authority_revision": 3}
+
+
+def test_the_verifier_opens_a_read_of_the_record_only_with_a_well_formed_record(w):
+    device = w.enrol(MADE_UP, FW_UID)
+    v = DeviceVerifier(lambda fn: fn(w.conn))
+    env = {"v": 1, "id": "rq-4", "status": "ok", "op": "deployment.get", "usig_boot": 3, "usig_seq": 10}
+
+    def opened(result):
+        return v.open(device, MADE_UP.result({**env, "result": result}).encode())
+    # The firmware's result carries more (names, marks, members): only what the contract names is passed on.
+    assert opened({**RECORD, "deployment_name": "Home", "provision_revision": 1})["deployment"] == RECORD
+    assert opened({"state": "none", "extra": 1})["deployment"] == {"state": "none"}
+    assert opened({"state": "corrupt"})["deployment"] == {"state": "corrupt"}
+    for bad in ({}, [], {"state": "other"}, {"state": "provisioned"}, {**RECORD, "authority_epoch": 0},
+                {**RECORD, "authority_revision": True}, {**RECORD, "authority_revision": 2 ** 32},
+                {**RECORD, "deployment_id": "AB" * 16}, {**RECORD, "deployment_id": 5}):
+        assert opened(bad) is None, bad
+    assert v.open(device, MADE_UP.result(env).encode()) is None
+    busy = {**env, "status": "busy", "error": "no-memory"}
+    assert v.open(device, MADE_UP.result(busy).encode()) == {"signed_by": device, "request_id": "rq-4",
+                                                            "status": "busy", "op": "deployment.get",
+                                                            "error": "no-memory"}
+
+
+def test_an_enrolment_records_what_the_read_back_says_the_device_holds(w):
+    first = w.enrol(MADE_UP, FW_UID)  # its read-back names no epoch and no revision: nothing is known yet
+    assert devices_api.authority_record(w.conn, first) is None
+    out = w.open(key="k-second")
+    uid, dep = "0f" * 16, "ab" * 16
+    w.en.deployment = {**w.en.deployment, "deployment_id": dep}
+    assert w.do("bind", w.owner, out["enrolment_id"], w.bind_body(out, NODE, uid))[0] == 200
+    back = w.read_back(NODE, uid, **RECORD)
+    status, done = w.do("confirm", w.owner, out["enrolment_id"], back)
+    assert (status, done["state"]) == (200, "completed")
+    assert devices_api.authority_record(w.conn, done["device_id"]) == {**RECORD, "seen_at": w.now}
+
+
+def test_the_verifier_opens_the_answer_to_the_un_numbered_op_by_its_op_and_never_without_one(w):
+    device = w.enrol(MADE_UP, FW_UID)
+    v = DeviceVerifier(lambda fn: fn(w.conn))
+    op = "deployment.authority_update"
+    ok = {"v": 1, "id": "rq-4", "status": "ok", "op": op, "usig_boot": 3, "usig_seq": 10}
+    assert v.open(device, MADE_UP.result(ok).encode()) == {"signed_by": device, "request_id": "rq-4", "status": "ok",
+                                                          "op": op}
+    # As the firmware answers: its Deployment record, whose state is not a job's (deployment.authority_update.result.json).
+    record = {"state": "provisioned", "authority_epoch": 2, "authority_revision": 2, "duplicate": True}
+    assert v.open(device, MADE_UP.result({**ok, "result": record}).encode()) == {
+        "signed_by": device, "request_id": "rq-4", "status": "ok", "op": op}
+    refused = {"v": 1, "id": "rq-5", "status": "refused", "error": "bad_authority_set", "op": op, "usig_boot": 3,
+               "usig_seq": 11}
+    whole = {**record, "deployment_id": "ab" * 16}
+    assert v.open(device, MADE_UP.result({**ok, "result": whole}).encode())["deployment"] == {
+        "state": "provisioned", "deployment_id": "ab" * 16, "authority_epoch": 2, "authority_revision": 2}
+    assert "deployment" not in v.open(device, MADE_UP.result({**refused, "result": whole}).encode())
+    assert v.open(device, MADE_UP.result(refused).encode()) == {"signed_by": device, "request_id": "rq-5",
+                                                               "status": "refused", "op": op,
+                                                               "error": "bad_authority_set"}
+    for members in ({**ok, "op": "status.get"},          # no job id and not an un-numbered op
+                    {k: x for k, x in ok.items() if k != "op"},
+                    {**ok, "job_id": 4},                 # a numbered answer needs its state, which this one lacks
+                    {**ok, "job_id": 0}):
+        assert v.open(device, MADE_UP.result(members).encode()) is None, members
+    assert v.open(device, NODE.result(ok).encode()) is None  # another key

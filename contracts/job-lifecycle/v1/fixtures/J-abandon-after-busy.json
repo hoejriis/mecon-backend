@@ -1,0 +1,4179 @@
+{
+ "fixture": "J",
+ "title": "The abandon deadline after a busy: a job whose every delivery was answered busy ends refused; one delivery that may have left without an answer keeps it unknown",
+ "kind": "lifecycle",
+ "contract_version": "1.0.0-draft.3",
+ "setup": {
+  "start": "2026-01-01T00:00:00Z",
+  "devices": {
+   "dev_1": {
+    "role": "companion",
+    "member": true,
+    "blocked": false
+   },
+   "dev_2": {
+    "role": "companion",
+    "member": true,
+    "blocked": false
+   }
+  },
+  "rights": {
+   "cal_1": [
+    "dev_1"
+   ],
+   "cal_2": [
+    "dev_2"
+   ]
+  }
+ },
+ "steps": [
+  {
+   "step": "create",
+   "caller": "cal_1",
+   "device": "dev_1",
+   "command": {
+    "op": "contact.put",
+    "args": {
+     "contact_ref": "ctc_1",
+     "name": "Synthetic One"
+    }
+   },
+   "expect": {
+    "response": {
+     "outcome": "created",
+     "job_id": "job_1"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "accepted",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "claim",
+   "worker": "worker_1",
+   "job": "job_1",
+   "expect": {
+    "response": {
+     "outcome": "claimed"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "accepted",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "deliver",
+   "worker": "worker_1",
+   "job": "job_1",
+   "expect": {
+    "response": {
+     "outcome": "delivered",
+     "attempt": "att_1",
+     "delivery": 1
+    },
+    "out": [
+     {
+      "job": "job_1",
+      "target": "att_1",
+      "kind": "attempt",
+      "op": "contact.put",
+      "job_number": 1,
+      "request_id": "rq-1",
+      "bytes": "signed:rq-1",
+      "delivery": 1
+     }
+    ],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "device_answer",
+   "result": {
+    "signed_by": "dev_1",
+    "request_id": "rq-1",
+    "job_number": 1,
+    "status": "busy"
+   },
+   "expect": {
+    "response": {
+     "outcome": "applied"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "advance",
+   "seconds": 3599,
+   "expect": {
+    "response": {
+     "outcome": "advanced"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "advance",
+   "seconds": 1,
+   "expect": {
+    "response": {
+     "outcome": "advanced"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "step": "create",
+   "caller": "cal_1",
+   "device": "dev_1",
+   "command": {
+    "op": "contact.put",
+    "args": {
+     "contact_ref": "ctc_2",
+     "name": "Synthetic One"
+    }
+   },
+   "expect": {
+    "response": {
+     "outcome": "created",
+     "job_id": "job_2"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "accepted",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "claim",
+   "worker": "worker_1",
+   "job": "job_2",
+   "expect": {
+    "response": {
+     "outcome": "claimed"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "accepted",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "deliver",
+   "worker": "worker_1",
+   "job": "job_2",
+   "expect": {
+    "response": {
+     "outcome": "delivered",
+     "attempt": "att_2",
+     "delivery": 1
+    },
+    "out": [
+     {
+      "job": "job_2",
+      "target": "att_2",
+      "kind": "attempt",
+      "op": "contact.put",
+      "job_number": 2,
+      "request_id": "rq-2",
+      "bytes": "signed:rq-2",
+      "delivery": 1
+     }
+    ],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "device_answer",
+   "result": {
+    "signed_by": "dev_1",
+    "request_id": "rq-2",
+    "job_number": 2,
+    "status": "busy"
+   },
+   "expect": {
+    "response": {
+     "outcome": "applied"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "advance",
+   "seconds": 61,
+   "expect": {
+    "response": {
+     "outcome": "advanced"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "claim",
+   "worker": "worker_1",
+   "job": "job_2",
+   "expect": {
+    "response": {
+     "outcome": "claimed"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "deliver",
+   "worker": "worker_1",
+   "job": "job_2",
+   "expect": {
+    "response": {
+     "outcome": "redelivered",
+     "attempt": "att_2",
+     "delivery": 2
+    },
+    "out": [
+     {
+      "job": "job_2",
+      "target": "att_2",
+      "kind": "attempt",
+      "op": "contact.put",
+      "job_number": 2,
+      "request_id": "rq-2",
+      "bytes": "signed:rq-2",
+      "delivery": 2
+     }
+    ],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T01:01:01Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "advance",
+   "seconds": 3539,
+   "expect": {
+    "response": {
+     "outcome": "advanced"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "step": "create",
+   "caller": "cal_1",
+   "device": "dev_1",
+   "command": {
+    "op": "contact.put",
+    "args": {
+     "contact_ref": "ctc_3",
+     "name": "Synthetic One"
+    }
+   },
+   "expect": {
+    "response": {
+     "outcome": "created",
+     "job_id": "job_3"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "accepted",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "claim",
+   "worker": "worker_1",
+   "job": "job_3",
+   "expect": {
+    "response": {
+     "outcome": "claimed"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "accepted",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "deliver",
+   "worker": "worker_1",
+   "job": "job_3",
+   "expect": {
+    "response": {
+     "outcome": "delivered",
+     "attempt": "att_3",
+     "delivery": 1
+    },
+    "out": [
+     {
+      "job": "job_3",
+      "target": "att_3",
+      "kind": "attempt",
+      "op": "contact.put",
+      "job_number": 3,
+      "request_id": "rq-3",
+      "bytes": "signed:rq-3",
+      "delivery": 1
+     }
+    ],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "advance",
+   "seconds": 61,
+   "expect": {
+    "response": {
+     "outcome": "advanced"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "claim",
+   "worker": "worker_1",
+   "job": "job_3",
+   "expect": {
+    "response": {
+     "outcome": "claimed"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "deliver",
+   "worker": "worker_1",
+   "job": "job_3",
+   "expect": {
+    "response": {
+     "outcome": "redelivered",
+     "attempt": "att_3",
+     "delivery": 2
+    },
+    "out": [
+     {
+      "job": "job_3",
+      "target": "att_3",
+      "kind": "attempt",
+      "op": "contact.put",
+      "job_number": 3,
+      "request_id": "rq-3",
+      "bytes": "signed:rq-3",
+      "delivery": 2
+     }
+    ],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T02:01:01Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "device_answer",
+   "result": {
+    "signed_by": "dev_1",
+    "request_id": "rq-3",
+    "job_number": 3,
+    "status": "busy"
+   },
+   "expect": {
+    "response": {
+     "outcome": "applied"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T02:01:01Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T02:01:01Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "advance",
+   "seconds": 3539,
+   "expect": {
+    "response": {
+     "outcome": "advanced"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T02:01:01Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T03:00:00Z"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "step": "create",
+   "caller": "cal_1",
+   "device": "dev_1",
+   "command": {
+    "op": "contact.put",
+    "args": {
+     "contact_ref": "ctc_4",
+     "name": "Synthetic One"
+    }
+   },
+   "expect": {
+    "response": {
+     "outcome": "created",
+     "job_id": "job_4"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T02:01:01Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T03:00:00Z"
+      }
+     },
+     {
+      "id": "job_4",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_4",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "accepted",
+      "created_at": "2026-01-01T03:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T03:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "claim",
+   "worker": "worker_1",
+   "job": "job_4",
+   "expect": {
+    "response": {
+     "outcome": "claimed"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T02:01:01Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T03:00:00Z"
+      }
+     },
+     {
+      "id": "job_4",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_4",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "accepted",
+      "created_at": "2026-01-01T03:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T03:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "deliver",
+   "worker": "worker_1",
+   "job": "job_4",
+   "expect": {
+    "response": {
+     "outcome": "delivered",
+     "attempt": "att_4",
+     "delivery": 1
+    },
+    "out": [
+     {
+      "job": "job_4",
+      "target": "att_4",
+      "kind": "attempt",
+      "op": "contact.put",
+      "job_number": 4,
+      "request_id": "rq-4",
+      "bytes": "signed:rq-4",
+      "delivery": 1
+     }
+    ],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T02:01:01Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T03:00:00Z"
+      }
+     },
+     {
+      "id": "job_4",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_4",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T03:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T03:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_4",
+        "request_id": "rq-4",
+        "job_number": 4,
+        "bytes": "signed:rq-4",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T03:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "advance",
+   "seconds": 900,
+   "expect": {
+    "response": {
+     "outcome": "advanced"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T02:01:01Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T03:00:00Z"
+      }
+     },
+     {
+      "id": "job_4",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_4",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T03:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T03:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_4",
+        "request_id": "rq-4",
+        "job_number": 4,
+        "bytes": "signed:rq-4",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T03:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "claim",
+   "worker": "worker_1",
+   "job": "job_4",
+   "expect": {
+    "response": {
+     "outcome": "claimed"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T02:01:01Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T03:00:00Z"
+      }
+     },
+     {
+      "id": "job_4",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_4",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T03:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T03:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_4",
+        "request_id": "rq-4",
+        "job_number": 4,
+        "bytes": "signed:rq-4",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T03:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "deliver",
+   "worker": "worker_1",
+   "job": "job_4",
+   "expect": {
+    "response": {
+     "outcome": "sent",
+     "control": "ctl_1",
+     "op": "job.get"
+    },
+    "out": [
+     {
+      "job": "job_4",
+      "target": "ctl_1",
+      "kind": "control",
+      "op": "job.get",
+      "job_number": null,
+      "request_id": "rq-5",
+      "bytes": "signed:rq-5",
+      "delivery": 1
+     }
+    ],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T02:01:01Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T03:00:00Z"
+      }
+     },
+     {
+      "id": "job_4",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_4",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T03:00:00Z",
+      "updated_at": "2026-01-01T03:15:00Z",
+      "expires_at": "2026-01-01T03:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_4",
+        "request_id": "rq-4",
+        "job_number": 4,
+        "bytes": "signed:rq-4",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T03:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [
+       {
+        "id": "ctl_1",
+        "op": "job.get",
+        "request_id": "rq-5",
+        "job_number": null,
+        "target_job_number": 4,
+        "attempt": "att_4",
+        "bytes": "signed:rq-5",
+        "deliveries": 1,
+        "transport_accepted": null,
+        "device_answered": null
+       }
+      ],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "device_answer",
+   "result": {
+    "signed_by": "dev_1",
+    "request_id": "rq-5",
+    "job_number": 4,
+    "status": "busy"
+   },
+   "expect": {
+    "response": {
+     "outcome": "applied"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T02:01:01Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T03:00:00Z"
+      }
+     },
+     {
+      "id": "job_4",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_4",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "dispatched",
+      "created_at": "2026-01-01T03:00:00Z",
+      "updated_at": "2026-01-01T03:15:00Z",
+      "expires_at": "2026-01-01T03:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_4",
+        "request_id": "rq-4",
+        "job_number": 4,
+        "bytes": "signed:rq-4",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T03:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T03:15:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [
+       {
+        "id": "ctl_1",
+        "op": "job.get",
+        "request_id": "rq-5",
+        "job_number": null,
+        "target_job_number": 4,
+        "attempt": "att_4",
+        "bytes": "signed:rq-5",
+        "deliveries": 1,
+        "transport_accepted": null,
+        "device_answered": {
+         "status": "busy",
+         "error": null,
+         "state": null,
+         "outcome": null,
+         "duty_held": false,
+         "epoch": null,
+         "at": "2026-01-01T03:15:00Z"
+        }
+       }
+      ],
+      "events": [],
+      "outcome": null
+     }
+    ]
+   }
+  },
+  {
+   "step": "advance",
+   "seconds": 2700,
+   "expect": {
+    "response": {
+     "outcome": "advanced"
+    },
+    "out": [],
+    "ignored_results": 0,
+    "jobs": [
+     {
+      "id": "job_1",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_1",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "refused",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T01:00:00Z",
+      "expires_at": "2026-01-01T00:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_1",
+        "request_id": "rq-1",
+        "job_number": 1,
+        "bytes": "signed:rq-1",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "nothing_ran",
+       "device_status": "busy",
+       "at": "2026-01-01T01:00:00Z"
+      }
+     },
+     {
+      "id": "job_2",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_2",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T01:00:00Z",
+      "updated_at": "2026-01-01T02:00:00Z",
+      "expires_at": "2026-01-01T01:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_2",
+        "request_id": "rq-2",
+        "job_number": 2,
+        "bytes": "signed:rq-2",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T01:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T02:00:00Z"
+      }
+     },
+     {
+      "id": "job_3",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_3",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T02:00:00Z",
+      "updated_at": "2026-01-01T03:00:00Z",
+      "expires_at": "2026-01-01T02:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_3",
+        "request_id": "rq-3",
+        "job_number": 3,
+        "bytes": "signed:rq-3",
+        "deliveries": 2,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T02:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T02:01:01Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T03:00:00Z"
+      }
+     },
+     {
+      "id": "job_4",
+      "caller": "cal_1",
+      "device": "dev_1",
+      "command": {
+       "op": "contact.put",
+       "args": {
+        "contact_ref": "ctc_4",
+        "name": "Synthetic One"
+       }
+      },
+      "idempotency_key": null,
+      "state": "unknown",
+      "created_at": "2026-01-01T03:00:00Z",
+      "updated_at": "2026-01-01T04:00:00Z",
+      "expires_at": "2026-01-01T03:10:00Z",
+      "cancel_requested_at": null,
+      "redelivery_halted": false,
+      "attempts": [
+       {
+        "id": "att_4",
+        "request_id": "rq-4",
+        "job_number": 4,
+        "bytes": "signed:rq-4",
+        "deliveries": 1,
+        "nothing_ran": false,
+        "dispositions": {
+         "signed": "2026-01-01T03:00:00Z",
+         "transport_accepted": null,
+         "device_answered": {
+          "status": "busy",
+          "error": null,
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T03:15:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        }
+       }
+      ],
+      "controls": [
+       {
+        "id": "ctl_1",
+        "op": "job.get",
+        "request_id": "rq-5",
+        "job_number": null,
+        "target_job_number": 4,
+        "attempt": "att_4",
+        "bytes": "signed:rq-5",
+        "deliveries": 1,
+        "transport_accepted": null,
+        "device_answered": {
+         "status": "busy",
+         "error": null,
+         "state": null,
+         "outcome": null,
+         "duty_held": false,
+         "epoch": null,
+         "at": "2026-01-01T03:15:00Z"
+        }
+       }
+      ],
+      "events": [],
+      "outcome": {
+       "reason": "abandon_deadline",
+       "device_status": null,
+       "at": "2026-01-01T04:00:00Z"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

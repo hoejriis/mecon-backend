@@ -1,0 +1,19 @@
+# The guarded mutants of one mutation script; the rules and the form are in README.md here.
+version: 1
+component: processing
+path: processing/scripts/mutation.py
+kind: python
+guarded:
+  - group: retention-deletion
+    ids: [r1, r2, r7-r17, r22]
+    reason: "destructive: retention window, no deletion of rows still referenced, aggregates rebuild, retention mark, dry run"
+  - group: advertisement-signature
+    ids: [v11, v22, v23]
+    reason: "signature: an advertisement whose signature does not verify is never recorded"
+  - group: position-privacy
+    ids: [v21]
+    reason: "irreversible: a newer advertisement without a position withdraws it, so a position is not kept public"
+unsure:
+  - group: retention-detail
+    ids: [r3-r6, r18-r21]
+    reason: "batch bounds, stop between batches, scheduling of the prune"

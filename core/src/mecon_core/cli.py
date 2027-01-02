@@ -7,7 +7,8 @@
     mecon-core [--config PATH] status                      instance id, versions and migration state, read from the
                                                            data directory
     mecon-core [--config PATH] backup DIR                  online backup of every file into a new directory in DIR
-    mecon-core restore-check FILE                          check a backup copy (sha256, integrity, migration state)
+    mecon-core restore-check FILE_OR_DIR                   check one backup copy (sha256, integrity, migration state),
+                                                           or a whole backup against its SHA256SUMS
     mecon-core [--config PATH] migrate up [--module M [--to N]]
     mecon-core [--config PATH] migrate down --module M [--to N]
                                                            online backup first; the service must be stopped
@@ -36,6 +37,10 @@
     mecon-core [--config PATH] unassign DEVICE
     mecon-core [--config PATH] access audit [--fleet FLEET | --device DEVICE]
                                                            the devices audit log, ids and times only (JSON lines)
+    mecon-core [--config PATH] token mint --account ACCOUNT --area AREA [--area AREA ...] [--access read|write]
+                      [--fleet FLEET] [--label LABEL] [--expires-in-s N]
+                                                           an agent token without a browser session, on a throwaway
+                                                           test stack only: refused unless MECON_TEST_STACK=1
     mecon-core [--config PATH] signer keygen FILE [--avoid INSTANCE_ID ...]
                                                            a new manager key in the new file FILE (mode 600); prints
                                                            only the public key and the instance id derived from it,
@@ -101,6 +106,11 @@
     mecon-core [--config PATH] custody import-key-destroy  destroy the active import key without importing
     mecon-core [--config PATH] custody status DEVICE       the status view of DEVICE's newest custody (JSON)
     mecon-core [--config PATH] custody audit               the custody audit log (JSON lines; ids and codes only)
+    mecon-core [--config PATH] leases keygen FILE          a new lease signing key file (mode 600); prints only public
+                                                           values. The next start signs with the configured file's key
+    mecon-core [--config PATH] leases keys                 the keys on record: id, state and times (JSON lines)
+    mecon-core [--config PATH] leases revoke-key KEY_ID    void every lease this key signed, for good; no lease is
+                                                           issued until a new key file and a restart
 
 A passphrase is read only at the terminal (``getpass``), never from an argument or the environment.
 
@@ -123,16 +133,18 @@ import sys
 
 from . import backend_import
 from . import backup as B
-from . import jsonlog
+from . import jsonlog, logring
 from .config import ConfigError, config_path, load
 from .db import connect, transaction
 from .custody import api as custody_api
+from .leases import api as leases_api
 from .devices import api as devices_api
 from .errors import StartRefused
 from .federation import api as federation_api
 from .identity import api as identity_api
 from .registry import MODULES
 from .service import Core, secure_process
+from .tokens import api as tokens_api
 
 LOG = logging.getLogger("mecon_core.cli")
 
@@ -155,7 +167,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="instance id, versions and migration state, read from the data directory")
     b = sub.add_parser("backup", help="online backup into a new directory under DIR")
     b.add_argument("dir")
-    r = sub.add_parser("restore-check", help="check a backup copy")
+    r = sub.add_parser("restore-check", help="check a backup copy, or a whole backup directory")
     r.add_argument("file")
     m = sub.add_parser("migrate", help="apply or undo migration steps (backup first)")
     m.add_argument("direction", choices=["up", "down"])
@@ -246,8 +258,24 @@ def _parser() -> argparse.ArgumentParser:
     kg.add_argument("file", help="the key file to create; an existing file is never replaced")
     kg.add_argument("--avoid", action="append", default=[], metavar="INSTANCE_ID",
                     help="another member's instance id whose first 6 bytes the new one must not share")
+    ls = sub.add_parser("leases", help="the keys that sign offline leases").add_subparsers(dest="action", required=True)
+    lk = ls.add_parser("keygen", help="a new signing key file (mode 600); prints only public values")
+    lk.add_argument("file", help="the key file to create; an existing file is never replaced")
+    ls.add_parser("keys", help="the signing keys on record")
+    lr = ls.add_parser("revoke-key", help="revoke a signing key for good, which voids every lease it signed")
+    lr.add_argument("key_id")
     en = sub.add_parser("enrolment", help="device enrolment").add_subparsers(dest="action", required=True)
     en.add_parser("status", help="whether the config turns device enrolment on (exit 0 on, 1 off)")
+    tk = sub.add_parser("token", help="access tokens, on a throwaway test stack only").add_subparsers(
+        dest="action", required=True)
+    tm = tk.add_parser("mint", help="mint an agent token and print its secret; refused unless MECON_TEST_STACK=1")
+    tm.add_argument("--account", required=True, help="the Instance Admin the token acts for: its id or its address")
+    tm.add_argument("--area", action="append", required=True, choices=tokens_api.store.AREAS,
+                    help="an area the token reaches; repeat for more")
+    tm.add_argument("--access", choices=tokens_api.store.ACCESS, default="read")
+    tm.add_argument("--fleet", help="bind the token to this fleet")
+    tm.add_argument("--label", default="throwaway stack")
+    tm.add_argument("--expires-in-s", type=int)
     dp = sub.add_parser("deployment", help="this peer as its Deployment's authority").add_subparsers(
         dest="action", required=True)
     dc = dp.add_parser("create", help="a new Deployment: root key file, recovery file; prints only public values")
@@ -291,12 +319,17 @@ def main(argv: list[str] | None = None) -> int:
         return _new_root(args)
     if args.command == "restore-check":
         try:
-            report = B.restore_check(args.file, MODULES)
+            check = B.restore_check_set if os.path.isdir(args.file) else B.restore_check
+            report = check(args.file, MODULES)
         except B.CheckFailed as e:
             _say(f"restore-check failed: {e}")
             return 1
         print(json.dumps(report, sort_keys=True))
         return 0
+    if args.command == "token" and not tokens_api.commands.test_stack(os.environ):
+        _say(f"token mint refused: it works only on a throwaway test stack ({tokens_api.commands.TEST_STACK_ENV}=1); "
+             f"mint a token in the Reader, signed in as an Instance Admin")
+        return 1
     path = config_path(args.config)
     try:
         cfg = load(path)
@@ -351,7 +384,46 @@ def main(argv: list[str] | None = None) -> int:
         return _broker(core, args)
     if args.command == "custody":
         return _custody(core, args)
+    if args.command == "token":
+        return _token(core, args)
+    if args.command == "leases":
+        return _leases(core, args)
     return 2
+
+
+def _leases(core: Core, args: argparse.Namespace) -> int:
+    """``leases keygen|keys|revoke-key``, beside a serving process or without one. Nothing printed is secret."""
+    name = f"leases {args.action}"
+    if args.action == "keygen":
+        try:
+            key = leases_api.generate_key_file(args.file)
+        except FileExistsError:
+            _say(f"{name} refused: the key file exists; it is never replaced")
+            return 1
+        except OSError as e:
+            _say(f"{name} failed: the key file cannot be created ({type(e).__name__})")
+            return 1
+        print(json.dumps({"key_id": key.key_id, "public_key": key.public_key}, sort_keys=True))
+        return 0
+    status = _prepare(core, name)
+    if status is not None:
+        return status
+    conn = connect(core.path(leases_api.MODULE.file), busy_timeout_ms=core.cfg.busy_timeout_ms)
+    try:
+        if args.action == "keys":
+            for key_id, public_key, state, not_before, not_after in leases_api.keys(conn):
+                print(json.dumps({"key_id": key_id, "public_key": public_key, "state": state,
+                                  "not_before": not_before, "not_after": not_after}, sort_keys=True))
+            return 0
+        with transaction(conn):
+            known = leases_api.revoke(conn, args.key_id, int(core.clock()))
+        if not known:
+            _say(f"{name} refused: no such key on record")
+            return 1
+        print(json.dumps({"revoked": args.key_id}))
+        return 0
+    finally:
+        conn.close()
 
 
 def _signer(cfg, args: argparse.Namespace) -> int:
@@ -588,6 +660,8 @@ def _authority_change(core: Core, conn: sqlite3.Connection, args: argparse.Names
     out = {"deployment_id": held.deployment_id, "dak": held.dak, "authority_epoch": held.authority_epoch,
            "authority_revision": held.authority_revision, "authority_set": held.authority_set,
            "authority_set_sig": held.authority_set_sig}
+    if args.action == "rotate-root":
+        out["root_chain_link"] = federation_api.root_links(conn)[-1]
     _say(f"{name}: done; set [signer] authority_revision = {held.authority_revision} and restart the serving "
          f"process, which holds the earlier root")
     print(json.dumps(out, sort_keys=True), flush=True)
@@ -840,6 +914,26 @@ def _custody(core: Core, args: argparse.Namespace) -> int:
     return 0
 
 
+def _token(core: Core, args: argparse.Namespace) -> int:
+    """``token mint`` on this host's data directory, on a throwaway test stack (``main`` has checked). The secret alone
+    goes to stdout, once; the token's id to stderr."""
+    status = _prepare(core, "token mint")
+    if status is not None:
+        return status
+    conn = connect(core.path(tokens_api.MODULE.file), busy_timeout_ms=core.cfg.busy_timeout_ms)
+    try:
+        row, secret = tokens_api.commands.mint_agent(conn, args.account, args.area, args.access, args.label, args.fleet,
+                                                     args.expires_in_s, int(core.clock()))
+    except (tokens_api.store.Refusal, identity_api.IdentityRefused) as e:
+        _say(f"token mint refused: {e}")
+        return 1
+    finally:
+        conn.close()
+    _say(f"minted {row.id} ({args.access}: {', '.join(args.area)})")
+    print(secret, flush=True)
+    return 0
+
+
 def _identity(core: Core, args: argparse.Namespace) -> int:
     """An identity command on this host's data directory, beside a serving process or without one. A schema behind
     its head is brought up first when no process holds the directory."""
@@ -942,6 +1036,7 @@ def _migrate(core: Core, args: argparse.Namespace) -> int:
 def _serve(core: Core) -> int:
     # uvicorn from warn up: its info lines for a WebSocket hold the whole request line, query string included.
     jsonlog.configure(core.cfg.log_level, "mecon_core", server_level="warn")
+    ring = logring.attach("mecon_core", core.cfg.ring_events)
     try:
         core.open()
     except StartRefused as e:
@@ -952,7 +1047,7 @@ def _serve(core: Core) -> int:
     from .app import create_app
 
     try:
-        app = create_app(core)
+        app = create_app(core, ring=ring)
     except StartRefused as e:
         core.close()
         _say(f"start refused: {e}")

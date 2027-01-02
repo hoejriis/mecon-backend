@@ -473,6 +473,25 @@ def invite(conn: sqlite3.Connection, address: str, name: str | None, admin: bool
     return acct, token, expires  # type: ignore[return-value]
 
 
+def invite_to_offer(conn: sqlite3.Connection, address: str, actor: str, now: int) -> str | None:
+    """The invitation that a device offered to ``address`` is made with, by the account ``actor``: its link's token, or None
+    when the address has an account that has been active. An address with no account gets an ``invited`` one, a user's. One
+    whose account is still ``invited`` is invited again, so its earlier links stop working, and what an operator gave that
+    account (its name, the Instance Admin flag) stays. The audit entry names the account and no address, not even masked."""
+    acct = account_by_address(conn, address)
+    if acct is not None and acct.state != "invited":
+        return None
+    if acct is None:
+        # a name is at most NAME_MAX characters and an address may be longer: refusing it would tell the two apart
+        acct, action = create_account(conn, address, address[:NAME_MAX], admin=False, state="invited", now=now), "invite"
+    else:
+        action = "re-invite"
+        expire_links_of(conn, acct.account_id, now)
+    _, token, _ = new_link(conn, "invite", acct.account_id, now, INVITE_LIFETIME_S)
+    audit(conn, now, action, acct.account_id, "offered a device, mailed link", actor)
+    return token
+
+
 def recover(conn: sqlite3.Connection, ref: str, new_address: str, now: int, *, confirm_address: str | None,
             printed: bool) -> tuple[Account, str, str | None, int | None, int]:
     """End every session of the account, void its links and move it to ``new_address``. With ``printed``, one bearer

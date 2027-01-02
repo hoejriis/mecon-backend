@@ -4,6 +4,8 @@
 service keeps running. Each copy is turned into a single rollback-journal file, checked with ``integrity_check`` and
 ``foreign_key_check``, synced, and given a ``<name>.sha256`` file in ``sha256sum`` format. The set is written into a
 ``.partial`` directory that is renamed only when every copy has passed, so a directory without that suffix is whole.
+``SHA256SUMS`` (``sha256sum -c`` reads it) is written last and names every copy and the sealed root: one digest over the
+whole set (``jr-backup``). It finds a damaged, missing or exchanged file; it is not a signature.
 
 With ``sealed_root`` (a core with ``[deployment]``), the set also carries ``root-seal.json``, with its own ``.sha256``:
 the Deployment's root key sealed to the recovery key (the join-recovery contract's ``jr-backup-root-seal``). It is the
@@ -11,12 +13,15 @@ one secret a backup carries, and only the recovery key, unwrapped by its passphr
 (``mecon-core deployment open-sealed-root``). The backup holds no other key.
 
 ``restore_check`` checks a copy without touching it: the sha256 file (when present) must match; the copy, opened
-read-only and immutable (no scratch copy, no temporary space), must pass the full integrity check; and its migration state must be one this code accepts.
+read-only and immutable (no scratch copy, no temporary space), must pass the full integrity check; and its migration
+state must be one this code accepts. ``restore_check_set`` checks a whole set: exactly the files ``SHA256SUMS`` names,
+with those digests, and each database copy as above.
 """
 from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import sqlite3
 import time
@@ -72,6 +77,8 @@ def copy_file(src_path: str, dest_path: str, *, busy_timeout_ms: int) -> None:
 
 
 SEALED_ROOT_FILE = "root-seal.json"
+SUMS_FILE = "SHA256SUMS"
+SUM_LINE = re.compile(r"([0-9a-f]{64})  ([a-z0-9_-]+\.sqlite3|root-seal\.json)")
 
 
 def _write_new(path: str, data: bytes) -> None:
@@ -94,6 +101,7 @@ def backup(files: Mapping[str, str], out_dir: str, *, busy_timeout_ms: int,
         final = f"{base}-{n}"
     partial = final + ".partial"
     os.mkdir(partial, 0o700)
+    sums: list[str] = []
     try:
         for name, path in sorted(files.items()):
             if not os.path.exists(path):
@@ -102,13 +110,16 @@ def backup(files: Mapping[str, str], out_dir: str, *, busy_timeout_ms: int,
             copy_file(path, copy, busy_timeout_ms=busy_timeout_ms)
             sidecar = copy + ".sha256"
             with open(os.open(sidecar, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-                f.write(f"{sha256_file(copy)}  {name}.sqlite3\n")
+                sums.append(f"{sha256_file(copy)}  {name}.sqlite3\n")
+                f.write(sums[-1])
                 f.flush()
                 os.fsync(f.fileno())
         if sealed_root is not None:
             seal = os.path.join(partial, SEALED_ROOT_FILE)
             _write_new(seal, sealed_root)
-            _write_new(seal + ".sha256", f"{sha256_file(seal)}  {SEALED_ROOT_FILE}\n".encode("ascii"))
+            sums.append(f"{sha256_file(seal)}  {SEALED_ROOT_FILE}\n")
+            _write_new(seal + ".sha256", sums[-1].encode("ascii"))
+        _write_new(os.path.join(partial, SUMS_FILE), "".join(sums).encode("ascii"))
         _fsync(partial)
         os.rename(partial, final)
         _fsync(out_dir)
@@ -162,3 +173,32 @@ def restore_check(path: str, specs: Iterable[M.ModuleSpec]) -> dict:
     finally:
         conn.close()
     return report
+
+
+def restore_check_set(path: str, specs: Iterable[M.ModuleSpec]) -> dict:
+    """Check a whole backup directory against its ``SHA256SUMS``. Raises ``CheckFailed`` with the reason."""
+    specs = list(specs)
+    try:
+        with open(os.path.join(path, SUMS_FILE), encoding="ascii") as f:
+            lines = f.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        raise CheckFailed(f"{path}: no readable {SUMS_FILE} (an older backup has none: check its files one by one)") \
+            from None
+    sums: dict[str, str] = {}
+    for line in lines:
+        m = SUM_LINE.fullmatch(line)
+        if m is None or m.group(2) in sums:
+            raise CheckFailed(f"{SUMS_FILE}: a line is not a digest and one file of a backup")
+        sums[m.group(2)] = m.group(1)
+    if not sums:
+        raise CheckFailed(f"{SUMS_FILE} names no file")
+    present = {n for n in os.listdir(path) if n != SUMS_FILE and not n.endswith(".sha256")}
+    if present != set(sums):
+        raise CheckFailed(f"the backup is not the set {SUMS_FILE} names: missing {sorted(set(sums) - present)}, "
+                          f"not named {sorted(present - set(sums))}")
+    for name, digest in sums.items():
+        if sha256_file(os.path.join(path, name)) != digest:
+            raise CheckFailed(f"{name}: sha256 does not match {SUMS_FILE}")
+    return {"backup": os.path.basename(os.path.normpath(path)), "sha256": "matches",
+            "sealed_root": SEALED_ROOT_FILE in sums,
+            "files": [restore_check(os.path.join(path, n), specs) for n in sums if n.endswith(".sqlite3")]}

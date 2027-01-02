@@ -79,7 +79,7 @@ test.describe('channels', () => {
     await page.getByRole('button', { name: 'Join channel' }).click();
     await expect(page.getByText('Applied on the Companion.')).toBeVisible();
     await expect(page.getByText(/In slot 3\./)).toBeVisible();
-    expect(be.calls).toHaveLength(1);
+    await expect.poll(() => be.calls.length).toBe(1);
     expect(be.calls[0]).toMatchObject({
       method: 'POST',
       path: '/channels',
@@ -93,7 +93,7 @@ test.describe('channels', () => {
     await page.getByLabel('Key (32 hex digits)', { exact: true }).fill(SECRET);
     await page.getByRole('button', { name: 'Add channel' }).click();
     await expect(page.getByText('Add private channel Private Pals on Demo Companion')).toBeVisible();
-    expect(be.calls).toHaveLength(2);
+    await expect.poll(() => be.calls.length).toBe(2); // the row is on the page before the mock has recorded the request
     expect(be.calls[1]!.body).toEqual({ identity_id: 'ident_demo_0001', source: { kind: 'key', name: 'Private Pals', key: SECRET } });
     expect(be.calls[1]!.key).not.toBe(be.calls[0]!.key);
     await expect(page.getByLabel('Key (32 hex digits)', { exact: true })).toHaveValue('');

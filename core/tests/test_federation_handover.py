@@ -903,6 +903,8 @@ def test_the_app_builds_discovery_for_an_imported_deployment_and_a_backup_has_no
     finally:
         core.close()
     assert "root-seal.json" not in os.listdir(out) and "core.sqlite3" in os.listdir(out)
+    bare = Core(dataclasses.replace(cfg, deployment=None, endpoints=None)).backup(str(tmp_path / "bare"))
+    assert "core.sqlite3" in os.listdir(bare)  # no seal can be made for it, so none is asked for
     spec["genesis_key"] = D.b64u(bytes.fromhex(pub(7)))  # a genesis key this Deployment was not imported with
     spec_file.write_text(json.dumps(spec))
     core = Core(cfg).open()

@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), a draft, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), a draft (its current draft number is `info.version` in that file), with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -29,7 +29,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `POST /login/link` | (M9 draft) Confirm a link from that page (a form post) |
 | `POST /logout` | Revoke the current session server-side |
 | `GET /session` | Current user, authorized scopes, API capabilities and contract version |
-| `GET /devices` | Assigned Companion IDs, role, capability evidence, battery, reachability and freshness |
+| `GET /devices` | Assigned Companion IDs, role, capability evidence, battery, reachability and freshness; since draft 30 also when the Backend last heard a live status (`last_seen`), the reported firmware version and whether the device is enrolled |
 | `GET /identities` | Authorized messaging identities and assigned device relationships |
 | `GET /conversations?cursor=&limit=` | Authorized conversation summaries |
 | `GET /conversations/{id}` | One authorized conversation (same shape as a list item); 404 when not visible, never 403 |
@@ -429,7 +429,7 @@ The Backend sends an HTTPS request to every endpoint it pushes to, and the endpo
 
 **The message text is shown** (decided). A push for a message carries the conversation id (to open it on a click), the conversation kind, the sender label and the text: the same values the Reader's conversation view shows for that message, and nothing the conversation view would not. It never carries a key, a token, an identity or device id, an email address or anything of another conversation. The text is cut at a character boundary so the payload is at most 3000 UTF-8 bytes, and `truncated` says whether it was.
 
-**Native push is a different case.** This section is about Web Push to a browser, whose push carries the message text. A push to the native app goes through the platform's push service and is content-free: its payload carries the conversation ID only, with no message text, sender or unread count, and the app fetches the content over this API. The registration of a native push token is [draft 28](#native-push-tokens-draft-28); the sender is not in this contract and not built.
+**Native push is a different case.** This section is about Web Push to a browser, whose push carries the message text. A push to the native app goes through the platform's push service and is content-free: its payload carries the conversation ID only, with no message text, sender or unread count, and the app fetches the content over this API. The registration of a native push token is [draft 28](#native-push-tokens-draft-28), and what the push carries is written [there](#native-push-tokens-draft-28) too.
 
 **The trade-off.** The browser vendor's push service carries every push. With Web Push encryption (`aes128gcm`, RFC 8291, sent with VAPID, RFC 8292) it cannot read the content, but it sees that a push happened, its size and its timing.
 
@@ -520,7 +520,7 @@ The two are independent: an Instance Admin who owns no fleet has `admin` and not
 
 ## Device assignment offers (M8 draft)
 
-**Draft, additive, target, not built.** Part of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 15 new cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.assignment_offers`.
+**Draft, additive, target, not built.** Part of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 15 new cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.assignment_offers`. The calls between the facade and a core are published (reader-core draft 22, session lookup draft 14); neither side serves them yet.
 
 A Fleet Owner gives a device to a person by offering it to their account, and the person accepts the offer. This section is the person's half: listing the offers made to their own account and accepting or declining one, so that a client signed in only to the Reader API can be given a Companion without any other interface. The Fleet Owner's half (making and withdrawing an offer) belongs to device management (see "Not established").
 
@@ -703,7 +703,7 @@ The member is the one that already exists, optional and `null` or absent where t
 
 ## Native push tokens (draft 28)
 
-`PUT /push/native` registers the native app's push token for the signed-in session and `DELETE /push/native` removes it. Only the registration is in this contract: the sender of pushes, and what a push carries, are not. It is an optional capability: the session says `capabilities.push_native` is `available`, `unavailable` or `forbidden`, or leaves it out, and a Backend that does not serve it answers 404 `not_found`. An agent token has no session to bind a token to: its capability is `forbidden` and both operations answer 404.
+`PUT /push/native` registers the native app's push token for the signed-in session and `DELETE /push/native` removes it. The operations are the registration only; what a push carries is under **The push** below. It is an optional capability: the session says `capabilities.push_native` is `available`, `unavailable` or `forbidden`, or leaves it out, and a Backend that does not serve it answers 404 `not_found`. An agent token has no session to bind a token to: its capability is `forbidden` and both operations answer 404.
 
 **Request (both operations).** `{platform, token, app_id, environment}`. `platform` is `apns`; `token` is the device token as lowercase hexadecimal, 64 to 200 characters; `app_id` is the app's bundle identifier (letters, digits, `.` and `-`, 1 to 155 characters); `environment` is `production` or `sandbox`. Both operations need the session cookie and the CSRF token.
 
@@ -716,6 +716,16 @@ The member is the one that already exists, optional and `null` or absent where t
 - A removal of a token the session's account does not hold, or holds not at all, is 204 and removes nothing: another account's token is never removed and the answer does not tell the cases apart.
 - A session's tokens end with it: logout, revocation and expiry remove them. A removed account's tokens are removed with it.
 - The token appears in no answer and no log line of the facade or the core.
+
+**The push.** For a new inbound message in a conversation the account can read, a Backend that sends native pushes sends each of the account's registrations a background push (`apns-push-type: background`, `apns-priority: 5`). Its whole payload is:
+
+```json
+{"aps":{"content-available":1},"conversation_id":"<id>"}
+```
+
+- `conversation_id` is a top-level string of 1 to 128 characters: the `id` of the conversation in this API.
+- There is no alert, message text, sender, channel name or unread count, and no other member. The app fetches the conversation itself.
+- One push may stand for several messages of the conversation, and a push may arrive twice, late or not at all. It is a hint to fetch, not a record of a message.
 
 **Cases.** `nativepush-01` to `nativepush-19` (`cases/nativepush.json`, world `native-push`, which has the switch `push_native` and the observable `native-push-tokens`): the capability and its switch, a registration (201), a repeat, a replacement, another installation, a removal and the removal of an unknown token (204), another account's token (409, and its removal that changes nothing), the same token on two installations, logout, the end of one session and a move between sessions, both refusal codes, a schema-invalid body, CSRF and Origin, and an agent token.
 

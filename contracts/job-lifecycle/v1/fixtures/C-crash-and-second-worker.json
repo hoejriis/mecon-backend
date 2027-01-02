@@ -2,7 +2,7 @@
  "fixture": "C",
  "title": "A worker stores the signed bytes and delivers, then is gone; a second worker re-delivers the same bytes after the lease lapses",
  "kind": "lifecycle",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "devices": {

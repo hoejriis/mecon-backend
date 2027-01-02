@@ -13,7 +13,7 @@ name: core-image
 # without a daemon on the core process, in core.yml's test job. A deployed instance is checked by scripts/smoke.sh.
 on:
   pull_request:
-    paths: ['core/Dockerfile', 'core/requirements.lock', 'core/pyproject.toml', 'core/src/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', '.github/workflows/core-image.yml', '.dockerignore']
+    paths: ['core/Dockerfile', 'core/requirements.lock', 'core/pyproject.toml', 'core/src/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', '.github/workflows/core-image.yml', '.dockerignore', '!**/*.md', '!docs/**']
   push:
     branches: [main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -79,6 +79,7 @@ jobs:
           mkdir -p "$OUT"
           {
             echo "version=$version"
+            echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "registry=$registry"
             echo "target=$registry/$owner/$IMAGE:$version"
           } >> "$GITHUB_OUTPUT"
@@ -92,6 +93,7 @@ jobs:
             --target=runtime
             --build-arg=VERSION=${{ steps.tag.outputs.version }}
             --build-arg=REVISION=${{ github.sha }}
+            --build-arg=BUILT_AT=${{ steps.tag.outputs.built_at }}
             --destination=${{ steps.tag.outputs.target }}
             --tar-path=${{ env.OUT }}/image.tar
             --no-push
@@ -100,7 +102,7 @@ jobs:
         if: steps.scope.outputs.build == 'true'
         run: |
           python3 scripts/image_tar_check.py "$OUT/image.tar" --user 10001 --revision "$GITHUB_SHA" \
-            --version "${{ steps.tag.outputs.version }}" --entrypoint '["python", "-m", "mecon_core"]'
+            --version "${{ steps.tag.outputs.version }}" --build-env --entrypoint '["python", "-m", "mecon_core"]'
           ls -l "$OUT/image.tar"
       # Push runs only, after the build and the check. The credential directory is mode 700, owned by crane's user
       # (65532) so its step container can read it, and removed in an always() step, including when the push fails.

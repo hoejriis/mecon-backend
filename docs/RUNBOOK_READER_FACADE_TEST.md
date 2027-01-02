@@ -26,7 +26,7 @@ The session-lookup and reader-core routes are never routed by the reverse proxy.
 
 1. **The image.** A release `vX.Y.Z` publishes `<forge registry>/hoejriis/mecon-reader-facade:X.Y.Z` (the `images` workflow, which prints its digest in the run summary). Pin it by digest. Or build it from a checkout of the commit to deploy (the repository root):
    ```sh
-   docker build -f reader-backend/Dockerfile.facade --target runtime --build-arg REVISION="$(git rev-parse HEAD)" -t mecon-reader-facade:local .
+   docker build -f reader-backend/Dockerfile.facade --target runtime --build-arg REVISION="$(git rev-parse HEAD)" --build-arg BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" -t mecon-reader-facade:local .
    ```
 2. **The static Reader.** Download `mecon-reader-dist-vX.Y.Z.tar.gz` and its `.sha256` from the same release, check the sum and unpack it into a directory the reverse proxy serves:
    ```sh
@@ -93,6 +93,11 @@ From outside, over https, with a test account:
    ```
 6. The `Set-Cookie` of a sign-in has no `Domain` attribute.
 7. Any other `/api/` path answers 404 at the proxy. The session-lookup and reader-core routes are not reachable from outside.
+8. The Reader and the facade are the build you meant to deploy (`git rev-list -n 1 vX.Y.Z` for a release). From a checkout:
+   ```sh
+   SMOKE_READER_BACKEND_URL=https://<test name> scripts/smoke.sh --commit <commit> https://<test name>
+   ```
+   It ends with `smoke: ok (6 checks)`. `FAIL reader-version` or `FAIL reader-backend-version` names the commit that is served instead.
 
 ## The interop suite against the live core
 

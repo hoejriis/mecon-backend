@@ -639,7 +639,7 @@ class Scope(unittest.TestCase):
 
     def test_every_job_waits_for_scope(self):
         for comp, (_wf, fname, _job, _also) in g.COMPONENTS.items():
-            if comp not in ("core", "reader-backend"):  # one job per component: the scope is a step of the test job
+            if comp not in ("core", "reader-backend", "reader"):  # one job per component: the scope is a step of the test job
                 self._check_workflow(fname)
         self._check_workflow("images.yml")
         self._check_workflow("core-image.yml")
@@ -1088,6 +1088,155 @@ class ConnectorShards(unittest.TestCase):
         self.assertIn("if: always() && github.event_name != 'schedule'\n", last)
 
 
+class OneJobReader(unittest.TestCase):
+    """Issue #401: the reader job also scopes, decides whether the mutation shards start and names the job that judges them."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(WF, "ci.yml"), encoding="utf-8") as f:
+            cls.jobs = Scope._jobs(f.read())
+
+    def _shell(self, step):
+        """The `run: |` text of a step of the reader job."""
+        block = self.jobs["reader"].split(f"      - name: {step}", 1)[1]
+        body = re.search(r"(?m)^        run: \|\n((?:          .*\n|\n)+)", block).group(1)
+        return "".join(line[10:] if line.strip() else "\n" for line in body.splitlines(True))
+
+    def _run(self, step, stubs, **env):
+        """Runs a step in a scratch directory with stub commands. -> (exit code, outputs, what the stub wrote to `seen`)"""
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "bin"))
+            os.makedirs(os.path.join(d, "reader"))
+            for name, text in stubs.items():
+                path = os.path.join(d, "bin", name)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("#!/bin/sh\n" + text)
+                os.chmod(path, 0o755)
+            out, seen = os.path.join(d, "out"), os.path.join(d, "seen")
+            open(out, "w").close()
+            full = {"PATH": os.path.join(d, "bin") + os.pathsep + os.environ["PATH"], "GITHUB_OUTPUT": out, "RUNNER_TEMP": d,
+                    "SEEN": seen, "EVENT": "pull_request", "GITHUB_REF": "refs/pull/1/head", "PR": "1", "GH_TOKEN": "x",
+                    "GITHUB_API_URL": "u", "GITHUB_SERVER_URL": "u", "GITHUB_REPOSITORY": "o/r", "REPO": "o/r", **env}
+            p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", self._shell(step)], cwd=d, env=full, capture_output=True, text=True)
+            with open(out, encoding="utf-8") as f:
+                got = dict(line.split("=", 1) for line in f.read().splitlines())
+            text = None
+            if os.path.exists(seen):
+                with open(seen, encoding="utf-8") as f:
+                    text = f.read().strip()
+            return p.returncode, got, text
+
+    def _plan(self, count=5, labels="[]", **env):
+        """The planning step; `seen` is the MUTATION_BASE the count ran with."""
+        stubs = {"node": '[ "$*" = "scripts/mutation.mjs --count" ] || exit 9\n[ -n "$FAIL" ] && exit 3\n'
+                         f'echo "$MUTATION_BASE" > "$SEEN"; echo "mutation selection"; echo {count}\n',
+                 "curl": "exit 7\n" if labels is None else f"echo '{labels}'\n"}
+        return self._run("How the mutants run", stubs, **{"BASE": "b" * 40, "FULL": "", "MUTATION": "true", **env})
+
+    def test_a_small_selection_is_one_job_a_large_one_the_shards_and_none_starts_nothing(self):
+        for count, want in ((1, "one"), (60, "one"), (61, "shards"), (713, "shards"), (0, "none")):
+            self.assertEqual(self._plan(count), (0, {"base": "b" * 40, "mutation": want}, "b" * 40), count)
+
+    def test_full_ci_unknown_labels_and_no_base_select_every_mutant(self):
+        for kw in ({"labels": '[{"name": "full-ci"}]'}, {"labels": None}, {"BASE": ""}):
+            self.assertEqual(self._plan(713, **kw), (0, {"base": "", "mutation": "shards"}, ""), kw)
+
+    def test_runs_without_mutants(self):
+        for env in ({"MUTATION": "false"}, {"FULL": "false"}, {"EVENT": "push", "GITHUB_REF": "refs/heads/main", "MUTATION": ""}):
+            self.assertEqual(self._plan(**env), (0, {"mutation": "none"}, None), env)
+
+    def test_nightly_and_manual_runs_start_the_shards(self):
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertEqual(self._plan(EVENT=event, MUTATION=""), (0, {"mutation": "shards"}, None))
+
+    def test_a_failed_count_fails_the_job(self):
+        self.assertNotEqual(self._plan(FAIL="1")[0], 0)
+
+    def test_the_scope_step_asks_the_script_of_its_event(self):
+        stubs = {"git": 'echo "$*" | grep -q "^merge-base p h$" && echo fork\n', "python3": 'echo "$1 $2" >> "$SEEN"\n'}
+        env = {"PR_BASE": "p", "HEAD_SHA": "h", "WORKFLOW": "CI"}
+        for event, ref, want, script in (("pull_request", "refs/pull/1/head", {"base": "fork"}, "scripts/ci_gate.py scope"),
+                                         ("schedule", "refs/heads/main", {}, "scripts/schedule_moved.py ci.yml"),
+                                         ("push", "refs/heads/main", {}, "scripts/ci_main_scope.py --workflow"),
+                                         ("workflow_dispatch", "refs/heads/main", {}, None)):
+            self.assertEqual(self._run("Scope", stubs, EVENT=event, GITHUB_REF=ref, **env), (0, want, script), event)
+        # a script that fails leaves an answer that runs everything
+        for event, want in (("pull_request", {"base": "fork", "run": "true", "mutation": "true"}), ("schedule", {"moved": "true"}),
+                            ("push", {"full": "true"})):
+            got = self._run("Scope", {**stubs, "python3": "exit 1\n"}, EVENT=event, GITHUB_REF="refs/heads/main", **env)
+            self.assertEqual(got, (0, want, None), event)
+
+    def test_the_verdict_awaits_exactly_the_job_that_follows(self):
+        shell = re.sub(r"\$\{\{.*?\}\}", "x", self._shell("Post the test verdict")).replace("python3 scripts/ci_gate.py", "printf '%s\\n'")
+        for event, mutants, want in (("pull_request", "one", "reader-mutation-changed"), ("pull_request", "shards", "reader-mutation"), ("pull_request", "none", ""), ("pull_request", "", ""),
+                                     ("push", "none", ""), ("schedule", "shards", ""), ("workflow_dispatch", "shards", "")):
+            out = subprocess.run(["bash", "-e", "-c", shell], env={"EVENT": event, "MUTANTS": mutants, "PATH": os.environ["PATH"]},
+                                 check=True, capture_output=True, text=True).stdout.splitlines()
+            self.assertEqual(out[out.index("--await") + 1], want, (event, mutants))
+
+    def test_the_shards_cover_the_whole_selection_and_run_after_a_green_reader_job(self):
+        shard = self.jobs["reader-mutation-shard"]
+        parts = re.findall(r"'(\d+)/(\d+)'", re.search(r"(?m)^        shard: \[(.*)\]$", shard).group(1))
+        self.assertEqual(parts, [(str(i + 1), str(len(parts))) for i in range(len(parts))])
+        self.assertIn("MUTATION_SHARD: ${{ matrix.shard }}\n", shard)
+        self.assertIn("MUTATION_BASE: ${{ needs.reader.outputs.base }}\n", shard)
+        self.assertRegex(shard, r"(?m)^    needs: \[reader-mutation-go, reader\]$")
+        one = self.jobs["reader-mutation-changed"]
+        self.assertRegex(one, r"(?m)^    needs: \[reader-mutation-changed-go, reader\]$")
+        self.assertNotRegex(one, r"(?m)^    if:")  # its go job decides, on a short runner (Issue #443)
+        self.assertIn("MUTATION_BASE: ${{ needs.reader.outputs.base }}\n", one)
+        self.assertNotIn("MUTATION_SHARD", one)
+        last = re.split(r"(?m)^(?=      - )", one)[-1]
+        self.assertIn("        if: always()\n", last)
+        self.assertIn("evaluate --component reader --job reader-mutation-changed ", last)
+        for job, how in (("reader-mutation-go", "shards"), ("reader-mutation-changed-go", "one")):
+            go = self.jobs[job]
+            self.assertRegex(go, r"(?m)^    needs: reader$")
+            self.assertIn("    if: ${{ !failure() && !cancelled() && needs.reader.outputs.mutation == '%s' }}\n" % how, go)
+
+    def test_the_aggregate_passes_only_when_every_shard_did(self):
+        job = self.jobs["reader-mutation"]
+        self.assertIn("    if: ${{ always() && github.event_name != 'schedule' && needs.reader.outputs.mutation == 'shards' }}\n", job)
+        self.assertRegex(job, r"(?m)^    needs: \[reader, reader-mutation-shard\]$")
+        shell = re.search(r"(?m)^      - run: \|\n((?:          .*\n)+)", job).group(1)
+        for reader, shards, want in (("success", "success", True), ("success", "failure", False), ("success", "cancelled", False),
+                                     ("success", "skipped", False), ("failure", "success", False)):
+            text = shell.replace("${{ needs.reader.result }}", reader).replace("${{ needs.reader-mutation-shard.result }}", shards)
+            self.assertNotIn("${{", text)
+            self.assertIs(subprocess.run(["bash", "-e", "-c", text]).returncode == 0, want, (reader, shards))
+        self.assertIn("evaluate --component reader --job reader-mutation ", re.split(r"(?m)^(?=      - )", job)[-1])
+
+    def test_the_jobs_of_the_workflow(self):
+        self.assertEqual(sorted(self.jobs), ["mutation-report", "reader", "reader-image", "reader-mutation", "reader-mutation-changed",
+                                             "reader-mutation-changed-go", "reader-mutation-go", "reader-mutation-shard"])
+        for job, blk in self.jobs.items():
+            self.assertLessEqual(int(re.search(r"(?m)^    timeout-minutes: (\d+)", blk).group(1)), 45, job)
+        image = re.search(r"(?m)^    if:(.*)$", self.jobs["reader-image"]).group(1)
+        for part in ("!failure() && !cancelled()", "needs.reader.outputs.full != 'false'", "needs.reader.outputs.run != 'false'"):
+            self.assertIn(part, image)
+
+    def test_every_step_after_the_scope_step_is_skipped_outside_the_filter(self):
+        steps = re.split(r"(?m)^(?=      - )", self.jobs["reader"])[1:]
+        self.assertIn("continue-on-error: true", steps[1])  # no answer: everything runs
+        self.assertIn('--base "${PR_BASE:-NOBASE}"', steps[1])
+        self.assertIn("--workflow-file .github/workflows/ci.yml ", steps[1])
+        for s in steps[2:]:
+            self.assertRegex(s, r"(?m)^        if: .*steps\.scope\.outputs\.run != 'false'", s[:80])
+
+    def test_the_gate_waits_for_the_awaited_job_only(self):
+        def st(await_, native=None, job="reader-mutation"):
+            rows = {"verdict/reader": ("success", f"tests=5 mutation=on await={await_}"), "CI / reader (pull_request)": ("success", "")}
+            if native:
+                rows[f"CI / {job} (pull_request)"] = (native, "")
+            return g.decide({"reader"}, rows)[0]
+        self.assertEqual(st("none"), "pass")
+        self.assertEqual(st("none", "pending"), "pass")  # it will be skipped: not waited for
+        for native, want in ((None, "wait"), ("pending", "wait"), ("failure", "fail"), ("success", "pass")):
+            for job in ("reader-mutation", "reader-mutation-changed"):
+                self.assertEqual(st(job, native, job), want, (job, native))
+        self.assertEqual(st("reader-mutation-changed", "success"), "wait")  # the skipped aggregate reads success
+
+
 class MutationLabel(unittest.TestCase):
     """Issue #338: a pull request's mutation jobs run only with the `mutation` (or `full-ci`) label; a skipped job
     reports success, so the verdict carries `mutation=on|off|na` and the gate reads it."""
@@ -1316,7 +1465,7 @@ class MutationLabel(unittest.TestCase):
                 self.assertNotIn("--mutation", text, fname)
                 continue
             self.assertIn("types: [opened, synchronize, reopened, labeled]", text, fname)
-            one_job = comp in ("core", "reader-backend")
+            one_job = comp in ("core", "reader-backend", "reader")
             if not one_job:
                 self.assertIn("mutation: ${{ steps.scope.outputs.mutation }}", text, fname)
                 self.assertIn("mutation_marker: ${{ steps.scope.outputs.mutation_marker }}", text, fname)
@@ -1326,9 +1475,9 @@ class MutationLabel(unittest.TestCase):
             # parse_paths must still read the filter with `types:` beside it
             self.assertTrue(g.parse_paths(text), fname)
         for fname, shards in SHARDS.items():
-            if fname in ("core.yml", "reader-backend.yml"):
-                continue  # its test job plans the sets (OneJobCore, OneJobReaderBackend)
-            jobs = (["reader-mutation-select"] if fname == "ci.yml" else []) + list(shards.values())
+            if fname in ("core.yml", "reader-backend.yml", "ci.yml"):
+                continue  # its test job plans the sets (OneJobCore, OneJobReaderBackend, OneJobReader)
+            jobs = list(shards.values())
             with open(os.path.join(WF, fname), encoding="utf-8") as f:
                 blocks = Scope._jobs(f.read())
             for j in jobs:
@@ -1387,8 +1536,8 @@ class MainSkip(unittest.TestCase):
     def test_go_jobs_skip_on_main_and_without_the_label(self):
         for fname, shards in SHARDS.items():
             blocks = self._blocks(fname)
-            if fname in ("core.yml", "reader-backend.yml"):
-                continue  # the test job's plan says no mutants there (OneJobCore, OneJobReaderBackend)
+            if fname in ("core.yml", "reader-backend.yml", "ci.yml"):
+                continue  # the test job's plan says no mutants there (OneJobCore, OneJobReaderBackend, OneJobReader)
             for go in shards.values():
                 cond = re.search(r"(?m)^    if:(.*)$", blocks[go]).group(1)
                 self.assertIn("!(github.event_name == 'push' && github.ref == 'refs/heads/main')", cond, f"{fname}: {go}")
@@ -1690,7 +1839,7 @@ class ShortRunners(unittest.TestCase):
     JOBS = {
         "auto-tag.yml": {"tag"},
         "capture.yml": {"scope"},
-        "ci.yml": {"scope", "reader-mutation-go", "reader-mutation"},
+        "ci.yml": {"reader-mutation-go", "reader-mutation-changed-go", "reader-mutation"},
         "connector.yml": {"scope", "mutation-go"},
         "contracts.yml": {"scope", "plan", "mutation-go", "mutation-changed-go", "mutation-all"},
         "core-image.yml": {"scope"},
@@ -1702,12 +1851,9 @@ class ShortRunners(unittest.TestCase):
         "reader-backend.yml": {"mutation-go"},
         "scaffolding.yml": {"scope"},
     }
-    # Two jobs work on a long runner and wait for a short one only in the runs that skip them (Issue #485), so their runner
-    # and their `if` must ask the same question: the nightly report works in nightly and manual runs only, and the
-    # Reader's mutant count in every run but a push to main.
+    # One job works on a long runner and waits for a short one only in the runs that skip it (Issue #485), so its runner
+    # and its `if` must ask the same question: the nightly report works in nightly and manual runs only.
     REPORT = "mutation-report"
-    SELECT = "reader-mutation-select"
-    MAIN = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
     NIGHTLY = "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')"
 
     def _short(self):
@@ -1732,29 +1878,22 @@ class ShortRunners(unittest.TestCase):
             if "runs-on: short\n" in block:
                 continue
             found.add((fname, job))
-            if job == self.SELECT:
-                self.assertEqual(re.search(r"(?m)^    runs-on: *(.*)$", block).group(1),
-                                 "${{ " + self.MAIN + " && 'short' || 'mecon-public' }}")
-                terms = re.search(r"(?m)^    if: *\$\{\{ (.*) \}\}$", block).group(1)
-                self.assertIn(f" && !({self.MAIN}) && ", terms)
-                self.assertNotIn("||", terms)  # every term must hold, so a push to main always skips it
-                continue
             self.assertEqual(re.search(r"(?m)^    runs-on: *(.*)$", block).group(1),
                              "${{ " + self.NIGHTLY + " && 'mecon-public' || 'short' }}", f"{fname}: {job}")
             self.assertRegex(re.search(r"(?m)^    if: *(.*)$", block).group(1),
-                             r"^\$\{\{ always\(\) && " + re.escape(self.NIGHTLY) + r" && needs\.(scope|test)\.outputs\.run != 'false' \}\}$",
+                             r"^\$\{\{ always\(\) && " + re.escape(self.NIGHTLY) + r" && needs\.(scope|test|reader)\.outputs\.run != 'false' \}\}$",
                              f"{fname}: {job}")
-        reports = {("ci.yml", self.SELECT)}
+        reports = set()
         for fname in sorted(os.listdir(WF)):
             with open(os.path.join(WF, fname), encoding="utf-8") as f:
                 if self.REPORT in Scope._jobs(f.read()):
                     reports.add((fname, self.REPORT))
         self.assertEqual(found, reports)
-        self.assertEqual(len(reports), 9)
+        self.assertEqual(len(reports), 8)
 
     def test_they_do_no_real_work(self):
         for fname, job, block in self._short():
-            if job in (self.REPORT, self.SELECT):
+            if job == self.REPORT:
                 continue  # skipped there, see above
             self.assertLessEqual(int(re.search(r"(?m)^    timeout-minutes: (\d+)", block).group(1)), 10, f"{fname}: {job}")
             self.assertEqual(set(re.findall(r"uses: ([\w./-]+)@", block)) - {"actions/checkout"}, set(), f"{fname}: {job}")

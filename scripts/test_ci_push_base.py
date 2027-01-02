@@ -154,9 +154,9 @@ class Workflows(unittest.TestCase):
         self.assertIn('base=$(python3 "$GITHUB_WORKSPACE/scripts/ci_push_base.py" "$BEFORE")', self.text("contracts"))
         self.assertIn('base=$(python3 "$GITHUB_WORKSPACE/scripts/ci_push_base.py" "$PUSH_BEFORE")', self.text("gate"))
 
-    # core and reader-backend are one job on a pull request (Issue #401): their scope is a step of the test job, which has
+    # These are one job on a pull request (Issue #401): their scope is a step of the job that tests, named here, which has
     # no `if`, so a train push runs it; the other components keep a scope job of their own.
-    ONE_JOB = ("core", "reader-backend")
+    ONE_JOB = {"core": "test", "reader-backend": "test", "ci": "reader"}
 
     def scope_of(self, name, text):
         if name in self.ONE_JOB:
@@ -175,9 +175,9 @@ class Workflows(unittest.TestCase):
                 self.assertIn("startsWith(github.ref, 'refs/heads/train/')", scope, name)
 
     def test_a_one_job_component_runs_on_a_train_push_and_diffs_through_the_helper(self):
-        for name in self.ONE_JOB:
+        for name, job in self.ONE_JOB.items():
             text = self.text(name)
-            test_job = text.split("\n  test:\n", 1)[1].split("\n    steps:\n", 1)[0]
+            test_job = text.split(f"\n  {job}:\n", 1)[1].split("\n    steps:\n", 1)[0]
             self.assertNotIn("\n    if:", test_job, name)
             mutants = text.split("\n        id: mutants\n", 1)[1].split("\n      - ", 1)[0]
             self.assertIn('if [ "$EVENT" = push ]; then BASE=$(python3 scripts/ci_push_base.py "$BASE"); fi', mutants, name)
@@ -236,7 +236,7 @@ class Workflows(unittest.TestCase):
             for step in ("      - name: Which mutants run\n", "      - name: Mutation check ("):
                 cond = text.split(step, 1)[1].split("        if: ", 1)[1].split("\n", 1)[0]
                 self.assertIn(self.MAIN_PUSH, cond, f"{name}: {step.strip()}")
-        for name in ("ci", "contracts", "connector"):
+        for name in ("contracts", "connector"):
             gos = [b for b in re.split(r"\n  (?=[a-z][\w-]*:\n)", self.text(name))[1:] if b.split(":", 1)[0].endswith("-go")]
             self.assertTrue(gos, name)
             for job in gos:

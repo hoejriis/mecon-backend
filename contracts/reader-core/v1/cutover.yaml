@@ -3,8 +3,29 @@
 # reader-core-cutover.test.mjs fails when an operation or a case has no place here.
 
 # The Issues in the order they are served. A case belongs to the latest Issue among its operations, because it passes
-# only when all of them are served. `served`: in the public core already.
-order: [served, 611, 612, 614, 615, 644]
+# only when all of them are served. `served`: in the public core already. That says the routes exist, not that
+# every case passes: a case can also need a setting of the core, or a test action nobody has written yet.
+# Issue 661 comes after the cutover: the hosted Backend has no reports and no native push, so nobody loses them at the switch.
+order: [served, 611, 612, 614, 615, 644, 661]
+
+# The areas of the session lookup and the Issue that turns each to `available`, by the rule in session-lookup's "When an
+# area says `available`". An area can need more than reader-core: observations have a contract of their own, and the
+# Fleet and Admin screens use device-management and admin-api.
+capabilities:
+  devices: served
+  coverage_sources: served  # off unless the core's configuration turns it on
+  messaging: 611
+  events: 611  # reported already, for device status; the Issue adds the message and conversation events
+  send: 612
+  observations: 636
+  assignment_offers: 614
+  contact_channel_writes: 615
+  web_push: 615
+  fleet: 616  # a fact about the account's role, reported already; the Issue adds the operations
+  admin: 616  # the same
+  send_extensions: 644
+  push_native: 661
+  reports: 661
 
 operations:
   # Sign-in and health. No capability names them: the session lookup answers only once a caller is signed in.
@@ -47,7 +68,7 @@ operations:
   testPushSubscription: {capability: web_push, issue: 615}
   getPushPreferences: {capability: web_push, issue: 615}
   updatePushPreferences: {capability: web_push, issue: 615}
-  createReport: {capability: reports, issue: 615}
+  createReport: {capability: reports, issue: 661}
   # No capability names the next six: a core that does not offer them answers 404. Each is a switch of the core's
   # configuration.
   createLease: {capability: null, issue: served}

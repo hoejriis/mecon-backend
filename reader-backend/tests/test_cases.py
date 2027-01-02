@@ -32,7 +32,7 @@ EXPECTED_FAILURES = {
     "offers-01": NO_OFFERS_CAPABILITY,
     **{f"diagnostics-{n:02d}": NO_DIAGNOSTICS for n in range(1, 8)},
     **{f"diagnostics-{n:02d}": NO_REQUEST_ID for n in range(9, 12)},
-    **{f"offers-{n:02d}": NO_OFFERS for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15)},
+    **{f"offers-{n:02d}": NO_OFFERS for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19)},
 }
 # case id -> why the runner cannot express it for this target.
 NOT_APPLICABLE = {

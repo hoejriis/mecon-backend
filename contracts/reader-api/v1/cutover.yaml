@@ -1,0 +1,34 @@
+# The Reader API's part of the cutover from the hosted Backend: which cases each capability Issue must pass through the facade
+# against the public core. The order, the areas and every operation that reader-core has too are in reader-core/v1/cutover.yaml;
+# here are the operations only the Reader API has. `node reader-core-cutover.mjs` in contracts/ prints the cases.
+#
+# A case belongs to the latest Issue among its operations and the areas it reads as `available` in the session.
+
+operations:
+  # The facade's own, or served by the core through another contract (session-lookup, the link approval).
+  getSession: {capability: null, issue: served}
+  getLoginLinkScript: {capability: null, issue: served}
+  openLoginLink: {capability: null, issue: served}
+  confirmLoginLink: {capability: null, issue: served}
+  submitDiagnostics: {capability: null, issue: served}
+  listCoverageSources: {capability: coverage_sources, issue: served}
+  createCoverageSource: {capability: coverage_sources, issue: served}
+  getCoverageSource: {capability: coverage_sources, issue: served}
+  recordCoverageConsent: {capability: coverage_sources, issue: served}
+  withdrawCoverageConsent: {capability: coverage_sources, issue: served}
+  rotateCoverageCredential: {capability: coverage_sources, issue: served}
+  revokeCoverageCredential: {capability: coverage_sources, issue: served}
+  # reader-core's readEvents.
+  streamEvents: {capability: events, issue: 611}
+  # The routes are served. The area is reported when the sender works.
+  registerNativePush: {capability: push_native, issue: 661}
+  deregisterNativePush: {capability: push_native, issue: 661}
+
+# Cases, or whole groups of cases, whose operations and areas do not show what they need.
+cases:
+  messaging-01: {issue: 612, why: 'an identity that may send; Issue 612 supplies it'}
+  identities-01: {issue: 612, why: 'which identity is primary and which may send'}
+  identities-10: {issue: 612, why: 'the same'}
+  compat-04: {issue: 612, why: 'which identities may send'}
+  scope-05: {issue: 644, why: 'a send that names a region scope'}
+  relay: {issue: 644, why: 'a repeater of the fleet carries the send when the Companion is offline'}

@@ -1,5 +1,5 @@
-// Reads reader-core/v1/cutover.yaml: which reader-core cases each capability Issue must pass against the public core.
-// `node reader-core-cutover.mjs` prints them; reader-core-cutover.test.mjs checks that nothing is left out.
+// Reads reader-core/v1/cutover.yaml and, for the Reader API's own operations, reader-api/v1/cutover.yaml: which cases each
+// capability Issue must pass against the public core. `node reader-core-cutover.mjs` prints both lists; reader-core-cutover.test.mjs checks that nothing is left out.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,10 +14,20 @@ export const load = (dir) => ({
     .flatMap((f) => JSON.parse(readFileSync(join(dir, 'cases', f), 'utf8')).cases ?? []),
 });
 
+/** `relay-03` -> `relay`: an exception names a case or its whole group. */
+const groupOf = (id) => id.replace(/-\d+$/, '');
+
+/** The Reader API through the facade: the order, the areas and the shared operations are reader-core's. */
+export const loadReader = (dir, core) => {
+  const own = load(dir);
+  const shared = Object.entries(core.cutover.operations).filter(([o]) => own.operations.includes(o) && !(o in own.cutover.operations));
+  return { ...own, cutover: { ...core.cutover, cases: own.cutover.cases, operations: { ...Object.fromEntries(shared), ...own.cutover.operations } } };
+};
+
 /** What is wrong with the file, one line each. `capabilities`: the names session-lookup has. */
 export const problems = ({ cutover, operations, cases }, capabilities) => {
   const { order, capabilities: turnedOnBy, operations: ops, cases: exceptions } = cutover;
-  const ids = new Set(cases.map((c) => c.id));
+  const ids = new Set(cases.flatMap((c) => [c.id, groupOf(c.id)]));
   return [
     ...capabilities.filter((c) => !(c in turnedOnBy)).map((c) => `${c}: in session-lookup, not in cutover.yaml`),
     ...Object.keys(turnedOnBy).filter((c) => !capabilities.includes(c)).map((c) => `${c}: session-lookup has no such capability`),
@@ -31,15 +41,24 @@ export const problems = ({ cutover, operations, cases }, capabilities) => {
   ];
 };
 
+/** The areas a case reads as `available` in the session: it waits for the Issue that reports each. */
+const areas = (c) => c.steps.flatMap((s) => Object.entries(s.expect?.body ?? {}))
+  .filter(([at, v]) => at.startsWith('/capabilities/') && v === 'available').map(([at]) => at.split('/')[2]);
+
 /** Issue (or `served`) -> the ids of the cases it must pass, in the order of cutover.yaml. */
 export const acceptance = ({ cutover, cases }) => {
-  const { order, operations: ops, cases: exceptions } = cutover;
-  const issueOf = (c) => exceptions[c.id]?.issue
-    ?? order[Math.max(0, ...c.steps.filter((s) => s.request).map((s) => order.indexOf(ops[s.request.operation].issue)))];
+  const { order, capabilities: turnedOnBy, operations: ops, cases: exceptions } = cutover;
+  const issueOf = (c) => (exceptions[c.id] ?? exceptions[groupOf(c.id)])?.issue ?? order[Math.max(0, ...[
+    ...c.steps.filter((s) => s.request).map((s) => ops[s.request.operation].issue), ...areas(c).map((a) => turnedOnBy[a]),
+  ].map((i) => order.indexOf(i)))];
   return new Map(order.map((i) => [i, cases.filter((c) => issueOf(c) === i).map((c) => c.id).sort()]));
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  for (const [issue, ids] of acceptance(load('reader-core/v1')))
-    console.log(`${issue === 'served' ? 'Served' : `Issue ${issue}`}, ${ids.length} cases: ${ids.join(', ')}\n`);
+  const core = load('reader-core/v1');
+  for (const [title, doc] of [['reader-core', core], ['Reader API, through the facade', loadReader('reader-api/v1', core)]]) {
+    console.log(`# ${title}\n`);
+    for (const [issue, ids] of acceptance(doc))
+      console.log(`${issue === 'served' ? 'Served' : `Issue ${issue}`}, ${ids.length} cases: ${ids.join(', ')}\n`);
+  }
 }

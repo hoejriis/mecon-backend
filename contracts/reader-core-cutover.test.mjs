@@ -1,12 +1,13 @@
-// Tests of reader-core/v1/cutover.yaml and its reader (reader-core-cutover.mjs): every operation and every case has a place,
-// and a case belongs to the latest Issue among its operations.
+// Tests of the two cutover.yaml files and their reader (reader-core-cutover.mjs): every operation and every case has a place,
+// and a case belongs to the latest Issue among its operations and the areas it reads as available.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { acceptance, load, problems } from './reader-core-cutover.mjs';
+import { acceptance, load, loadReader, problems } from './reader-core-cutover.mjs';
 
 const real = load('reader-core/v1');
+const reader = loadReader('reader-api/v1', real);
 const lookup = parse(readFileSync('session-lookup/v1/openapi.yaml', 'utf8'));
 const CAPABILITIES = Object.keys(lookup.components.schemas.Caller.properties.capabilities.properties);
 const request = (...ops) => ops.map((operation) => ({ request: { operation } }));
@@ -23,13 +24,33 @@ const small = (over = {}) => ({
   },
 });
 
-test('every operation and every exception of the published file has a place', () => {
-  assert.deepEqual(problems(real, CAPABILITIES), []);
+for (const [name, doc] of Object.entries({ 'reader-core': real, 'reader-api': reader })) {
+  test(`${name}: every operation and every exception of the published file has a place`, () => {
+    assert.deepEqual(problems(doc, CAPABILITIES), []);
+  });
+
+  test(`${name}: every published case belongs to exactly one Issue`, () => {
+    const ids = [...acceptance(doc).values()].flat();
+    assert.deepEqual(ids.sort(), doc.cases.map((c) => c.id).sort());
+  });
+}
+
+test('the Reader API states only the operations reader-core does not have', () => {
+  const own = Object.keys(load('reader-api/v1').cutover.operations);
+  assert.deepEqual(own.filter((o) => real.operations.includes(o)), []);
 });
 
-test('every published case belongs to exactly one Issue', () => {
-  const ids = [...acceptance(real).values()].flat();
-  assert.deepEqual(ids.sort(), real.cases.map((c) => c.id).sort());
+test('a case that reads an area as available waits for the Issue that reports it', () => {
+  const reads = (value) => ({ id: 'x-05', steps: [{ ...request('a')[0], expect: { body: { '/capabilities/send': value } } }] });
+  const issueOf = (c) => [...acceptance({ ...small(), cases: [c] })].find(([, ids]) => ids.length)[0];
+  assert.equal(issueOf(reads('available')), 20);
+  assert.equal(issueOf(reads('unavailable')), 'served');
+});
+
+test('an exception can name a whole group, and a case of it can still have its own', () => {
+  const doc = small({ cases: { x: { issue: 20 }, 'x-02': { issue: 10 } } });
+  assert.deepEqual(problems(doc, ['send']), []);
+  assert.deepEqual([...acceptance(doc)], [['served', []], [20, ['x-01', 'x-03', 'x-04']], [10, ['x-02']]]);
 });
 
 test('a case belongs to the latest Issue in the order, not the highest number, unless the file says otherwise', () => {

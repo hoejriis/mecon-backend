@@ -26,13 +26,13 @@ How the three kinds of token a Deployment hands out are minted, listed, revoked 
 | `fixtures/token-list.json` | An answer the cases produce, validated against the schema of the operation that returns it. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
 | `cases/world.json` | The synthetic world every case starts from. |
-| `cases/agent.json` | Agent tokens: the mint, the bounds, the areas and the access, expiry, revocation, the live check, the rate limit, the last use, the fleet bound. |
-| `cases/bridge.json` | Bridge tokens: who mints them, the hold socket of one device, expiry, revocation and its frame, the live check, enrolment and retirement, the fleet bound. |
-| `cases/connector.json` | Connector tokens: who mints them, the hold socket and the DFU fetch, the live check of the minter's role, an owner removed and a fleet transferred. |
-| `cases/shared.json` | The list and the revoke by id, the minter's only, and the one refusal at every way in. |
-| `cases/lookup.json` | An agent token through the session lookup. |
+| `cases/agent.json` | 15 cases: agent tokens: the mint, the bounds, the areas and the access, expiry, revocation, the live check, the rate limit, the last use, the fleet bound. |
+| `cases/bridge.json` | 12 cases: bridge tokens: who mints them, the hold socket of one device, expiry, revocation and its frame, the live check, enrolment and retirement, the fleet bound. |
+| `cases/connector.json` | 13 cases: connector tokens: who mints them, the hold socket and the DFU fetch, the live check of the minter's role, an owner removed and a fleet transferred. |
+| `cases/shared.json` | 6 cases: the list and the revoke by id, the minter's only, and the one refusal at every way in. |
+| `cases/lookup.json` | 4 cases: an agent token through the session lookup. |
 
-How many cases each file holds is in the [case counts](../../README.md#case-counts). `npm test` in `contracts/` replays every one against `access-tokens-reference.mjs`. `node scripts/gen-access-tokens.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-access-tokens.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
+50 cases in all, in 5 files. `npm test` in `contracts/` replays every one against `access-tokens-reference.mjs`. `node scripts/gen-access-tokens.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-access-tokens.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
 
 ## The three classes
 

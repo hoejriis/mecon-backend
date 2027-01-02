@@ -4,7 +4,7 @@ Versioned API contracts with synthetic fixtures and replayable cases. `docs/CONT
 
 ## Case counts
 
-How many cases each contract has. Other documents link here and give no count of their own. After adding or removing a case, run `node scripts/case-counts.mjs` in this folder; `npm test` fails until the table matches the files.
+How many cases each contract has. Documents outside `contracts/` link here and give no count of their own; the counts in a contract's own README are written by its generator. After adding or removing a case, run `node scripts/case-counts.mjs` in this folder; `npm test` fails until the table matches the files.
 
 <!-- case counts: written by scripts/case-counts.mjs -->
 | Contract | Cases | By file |

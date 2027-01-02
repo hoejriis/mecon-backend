@@ -20,17 +20,17 @@ It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/
 | `fixtures/wire.json` | Real Ed25519 and SPKI-pin test vectors from fixed synthetic seeds (a root-chain link, a full and a public catalogue, an identity answer, a grant, a pin) with the exact canonical bytes each signature covers, and the request and answer shapes of the grant, the exchange, the session check and the sign-out of an endpoint that is not active. The validator verifies each with node:crypto. |
 | `fixtures/examples.json` | A golden example of each document, and documents each schema must refuse. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
-| `cases/catalogue.json` | Signing, the Deployment id, rollback, refresh, revocation, expiry, root rotation, unsafe origins and limits. |
-| `cases/trust.json` | The identity challenge and each way it fails, pinned keys for a native client, what a web client cannot pin or probe. |
-| `cases/sessions.json` | Per-endpoint sessions, the exchange and its refusals, revocation, sign-out, stale authorization, lifetime, sign-in again. |
-| `cases/selection.json` | The order, sessions, measured demotion, equals, no endpoint. |
-| `cases/switching.json` | Failover, return with hold-down and its growth, a send in flight, roaming, restart. |
-| `cases/reconcile.json` | Event cursors and snapshots across origins and instances. |
-| `cases/commands.json` | Sends, ambiguous outcomes, no resend to another instance, user checks and new attempts, the web handoff. |
-| `cases/invitation.json` | The invitation link and its fields in the fragment, the bootstrap origin apart from the link host, each refusal, the QR payload, a typed URL. |
-| `cases/negative.json` | Internal routes never requested; nothing of another Deployment used. |
+| `cases/catalogue.json` | 24 cases: signing, the Deployment id, rollback, refresh, revocation, expiry, root rotation, unsafe origins and limits. |
+| `cases/trust.json` | 15 cases: the identity challenge and each way it fails, pinned keys for a native client, what a web client cannot pin or probe. |
+| `cases/sessions.json` | 11 cases: per-endpoint sessions, the exchange and its refusals, revocation, sign-out, stale authorization, lifetime, sign-in again. |
+| `cases/selection.json` | 6 cases: the order, sessions, measured demotion, equals, no endpoint. |
+| `cases/switching.json` | 10 cases: failover, return with hold-down and its growth, a send in flight, roaming, restart. |
+| `cases/reconcile.json` | 4 cases: event cursors and snapshots across origins and instances. |
+| `cases/commands.json` | 16 cases: sends, ambiguous outcomes, no resend to another instance, user checks and new attempts, the web handoff. |
+| `cases/invitation.json` | 20 cases: the invitation link and its fields in the fragment, the bootstrap origin apart from the link host, each refusal, the QR payload, a typed URL. |
+| `cases/negative.json` | 3 cases: internal routes never requested; nothing of another Deployment used. |
 
-How many cases each file holds is in the [case counts](../../README.md#case-counts).
+109 cases in all.
 
 ## The three endpoint kinds
 

@@ -179,13 +179,14 @@ export const treeDigest = (dir) => {
   return h.digest('hex');
 };
 
-export const makeTestRunner = (file, { reach } = {}) => {
+/** `durationOf(name, ms)` answers the duration a test is planned with, given the one measured in the control run (the default). */
+export const makeTestRunner = (file, { reach, durationOf = (name, ms) => ms } = {}) => {
   let reachResults = null; // test name -> { ok, cov }; no `ok` when the test was not run alone
   const reachFiles = reach?.files ?? [];
   const reachWorkers = reach?.workers ?? (Number(process.env.MUTATION_WORKERS) || 4);
   const kills = new Map(); // test name -> how many mutants it killed
   const groupKills = new Map(); // group -> (test name -> how many mutants of the group it killed)
-  const cost = new Map(); // test name -> ms it took in the control run
+  const cost = new Map(); // test name -> its duration in ms (`durationOf`)
   const aloneOk = new Map(); // test name -> a promise: does it pass alone on the unmutated code?
   let controlDir = null;
   const runTests = async (cwd) => {
@@ -193,7 +194,7 @@ export const makeTestRunner = (file, { reach } = {}) => {
     const first = reachFiles.length && !reachResults ? await controlWithReach(cwd, file, reachFiles) : { r: await run(cwd, file), reach: null };
     const r = await classifyCrash(cwd, file, first.r);
     if (r.status === 0) controlDir ??= cwd;
-    if (r.status === 0) for (const m of r.out.matchAll(PASSED)) cost.set(m[1], Number(m[2]));
+    if (r.status === 0) for (const m of r.out.matchAll(PASSED)) cost.set(m[1], durationOf(m[1], Number(m[2])));
     if (r.status === 0 && reachFiles.length && !reachResults) {
       reachResults = first.reach ?? await buildReach(cwd, file, [...cost.keys()], reachFiles, reachWorkers);
       runTests.reachInfo = { ms: Date.now() - t0, tests: reachResults.size, oneRun: first.reach !== null, failedAlone: [...reachResults].filter(([, v]) => v.ok === false).map(([n]) => n) };

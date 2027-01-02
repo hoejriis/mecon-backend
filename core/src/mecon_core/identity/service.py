@@ -102,6 +102,10 @@ class Identity:
         # The native coverage credential capability: None when not configured (omitted from a lookup, every operation
         # 404), else its switch. A test or an operator hook may flip it while the core runs.
         self.coverage_sources: bool | None = getattr(core.cfg, "coverage_sources", None)
+        # Device assignment offers, the offered account's half: None when the core has no ``[assignment_offers]`` (not
+        # served, not reported: a facade before session lookup draft 14 refuses a lookup that names it), else its switch.
+        # Reported ``unavailable`` even when on, since ``available`` promises the accept too (Issue #491).
+        self.assignment_offers: bool | None = getattr(core.cfg, "assignment_offers", None)
         # The native push token capability (Reader API draft 28): served while [identity] is, with no configuration. A
         # test or an operator hook may flip it while the core runs; off, every operation is 404 and the lookup says so.
         self.push_native = True
@@ -172,6 +176,8 @@ class Identity:
             capabilities = {**capabilities, "coverage_sources": "available" if self.coverage_sources else "unavailable"}
         if capabilities is not None:
             capabilities = {**capabilities, "push_native": "available" if self.push_native else "unavailable"}
+        if capabilities is not None and self.assignment_offers is not None:
+            capabilities = {**capabilities, "assignment_offers": "unavailable"}
         now = self.now()
         if view is None:
             return 403, {"reason": "unknown", "retryable": False}
@@ -224,6 +230,8 @@ class Identity:
                 "forbidden" if "observations" not in grant.areas else "available" if self.coverage_sources
                 else "unavailable")}
         capabilities = {**capabilities, "push_native": "forbidden"}  # a token has no session to bind a push token to
+        if self.assignment_offers is not None:  # an answer to an offer is a person's own act
+            capabilities = {**capabilities, "assignment_offers": "forbidden"}
         if body["purpose"] == "write" and grant.access != "write":
             return 403, {"reason": "out_of_scope", "retryable": False}
         if grant.stale:

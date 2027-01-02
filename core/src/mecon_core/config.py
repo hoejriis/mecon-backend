@@ -33,6 +33,8 @@
     [coverage_sources]            # optional; without it the native coverage credential operations are not served
     enabled = true                # false: the capability is reported unavailable and every operation answers 404
 
+    [assignment_offers]           # optional; without it the offered account's operations are not served or reported
+    enabled = true                # only with a facade of session lookup draft 14 or later: an older one refuses the lookup
     [native_push]                 # optional; without it, or with enabled = false, no push is queued or sent
     enabled = true                # needs [identity] and every key below
     app_ids = ["org.example.reader"]                   # the app's own bundle ids; no other registration is pushed to
@@ -151,6 +153,9 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "coverage_sources": {
         "enabled": (bool, True, None),
     },
+    "assignment_offers": {
+        "enabled": (bool, True, None),
+    },
     "native_push": {
         "enabled": (bool, True, None),
         "app_ids": (list, False, (1, 10)),
@@ -207,7 +212,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     },
 }
 # absent: the feature is off
-OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "fleet_receivers", "signer",
+OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "assignment_offers", "fleet_receivers", "signer",
                    "deployment", "enrolment", "device_jobs", "endpoints", "custody", "native_push", "leases")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
@@ -372,6 +377,7 @@ class Config:
     broker: BrokerConfig | None = None
     broker_admin: BrokerAdminConfig | None = None
     coverage_sources: bool | None = None  # None: not configured (not served, not reported); else the capability's switch
+    assignment_offers: bool | None = None  # as ``coverage_sources``
     signer: SignerConfig | None = None
     deployment: DeploymentConfig | None = None
     endpoints: EndpointsConfig | None = None
@@ -700,6 +706,7 @@ def parse(data: dict) -> Config:
     leases = _leases(tables, identity, (signer and signer.manager_key_file, deployment and deployment.root_key_file,
                                         endpoints and endpoints.instance_key_file))
     coverage = tables.get("coverage_sources")
+    offers = tables.get("assignment_offers")
     receivers = tables.get("fleet_receivers")
     if receivers is not None and not str(receivers["owner_account_id"]).strip():
         raise ConfigError("fleet_receivers.owner_account_id is empty")
@@ -709,6 +716,7 @@ def parse(data: dict) -> Config:
                   native_push=_native_push(tables, identity),
                   device_jobs=_device_jobs(tables, identity, broker, enrolment),
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
+                  assignment_offers=None if offers is None else bool(offers["enabled"]),
                   fleet_receivers=None if receivers is None else FleetReceiversConfig(
                       token_file=str(receivers["token_file"]), owner_account_id=str(receivers["owner_account_id"]).strip()),
                   **values)  # type: ignore[arg-type]

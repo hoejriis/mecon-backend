@@ -113,6 +113,8 @@ def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
     assert route_violations(app) == []
     scoped = {r.path: r.endpoint.core_operation for r in app.routes if r.path not in UNSCOPED_ROUTES}
     assert scoped == {"/reader/devices/list": ("listDevices", "devices.list"),
+                      "/reader/assignment-offers/list": ("listAssignmentOffers", "assignment_offers.read"),
+                      "/reader/assignment-offers/decline": ("declineAssignmentOffer", "assignment_offers.answer"),
                       "/reader/events/read": ("readEvents", "events.read"),
                       "/reader/conversations/list": ("listConversations", "messaging.read"),
                       "/reader/conversations/get": ("getConversation", "messaging.read"),

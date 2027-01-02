@@ -69,6 +69,11 @@ Step 9: ``devices_authority``, one row per device whose Deployment record the Ba
 provisioned device, the Deployment, the authority epoch and the authority revision it said it holds, and when
 (``seen_at``). Written from the read-back of its enrolment and from its answers to ``deployment.get`` and
 ``deployment.authority_update``. No row: never read.
+
+Step 10: the answer of the account a device is offered to (contracts/reader-core/v1, "Device assignment offers").
+- ``devices_offer_answers``: the first answer under each caller's ``Idempotency-Key``, returned again to the same request.
+  An offer has at most one. A refusal writes no row, so its key may be used again.
+- An index of the offers by the account they are made to.
 """
 from __future__ import annotations
 
@@ -557,6 +562,30 @@ CREATE TABLE devices_authority (
 """,
         down="""
 DROP TABLE devices_authority;
+""",
+    ),
+    Step(
+        10,
+        up="""
+CREATE TABLE devices_offer_answers (
+    account_id  TEXT    NOT NULL REFERENCES identity_accounts (account_id),
+    idem_key    TEXT    NOT NULL,
+    operation   TEXT    NOT NULL CHECK (operation IN ('accept', 'decline')),
+    offer_seq   INTEGER NOT NULL UNIQUE REFERENCES devices_offers (seq),
+    body        TEXT    NOT NULL,
+    answered_at INTEGER NOT NULL,
+    PRIMARY KEY (account_id, idem_key)
+) WITHOUT ROWID;
+CREATE TRIGGER devices_offer_answer_is_fixed BEFORE UPDATE ON devices_offer_answers
+BEGIN
+    SELECT RAISE(ABORT, 'answer_fixed');
+END;
+CREATE INDEX devices_offers_account ON devices_offers (account_id, seq);
+""",
+        down="""
+DROP INDEX devices_offers_account;
+DROP TRIGGER devices_offer_answer_is_fixed;
+DROP TABLE devices_offer_answers;
 """,
     ),
 )

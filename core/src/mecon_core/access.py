@@ -132,6 +132,11 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # native push tokens (Reader API draft 28): the caller's own registrations, bound to the session. No area: an agent
     # token has no session, so no token reaches it.
     Capability("push_native.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    # device assignment offers (reader-core draft 22): the offers made to the caller, and their answer. No area: an answer
+    # is a person's own act, so no token reaches it. Served only while the core's ``[assignment_offers]`` is on.
+    Capability("assignment_offers.read", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    Capability("assignment_offers.answer", "account", frozenset({"self"}), content=False, served=True, source="core",
+               write=True),
     # endpoint discovery (reader-core draft 18): a grant for the caller's own session. A grant is a credential that makes a
     # session, so no area: no agent token reaches it.
     Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core"),

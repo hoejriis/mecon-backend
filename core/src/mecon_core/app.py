@@ -511,6 +511,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += identity_api.routes(identity)
         routes += devices_api.routes(identity, cursors)
         routes += devices_api.read_routes(identity)
+        routes += devices_api.offer_routes(identity)
         routes += messaging_api.routes(identity)
         routes += messaging_api.history_routes(identity, cursors)
         routes += messaging_api.directory_routes(identity)

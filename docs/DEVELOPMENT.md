@@ -417,7 +417,7 @@ user data, including in test fixtures.
 - The device write is shown as the Backend reports it: queued (it waits until the Companion is online), applied, or failed with its `detail`. A queued write is read again with `GET /device-writes/{id}` every 3 seconds for at most 2 minutes, then "Look again" reads once more and restarts the bounded follow; the follow stops when the page is left.
 - Not part of the page: writes made directly over Bluetooth or USB to a connected device, and QR camera scanning (a pasted link only).
 - The write records, the follow of `GET /device-writes/{id}`, "Check again" and the Companion choice live in `reader/src/writes/deviceWrites.tsx`, shared with the Channels page.
-- Tests: `src/api/contacts.test.ts`, `src/test/contacts.test.tsx`, `e2e/contacts.spec.ts`, and the `cw` mutants in `scripts/mutation.mjs`. All run against mocked Backends; no Backend serves these operations yet.
+- Tests: `src/api/contacts.test.ts`, `src/test/contacts.test.tsx`, `e2e/contacts.spec.ts`, and the `cw` mutants in `scripts/mutation.mjs`. All run against mocked Backends; which Backend has these operations is in the [Reader API contract](READER_API_CONTRACT.md#contact-and-channel-writes-m5-draft).
 
 ### Channel writes
 
@@ -426,4 +426,4 @@ user data, including in test fixtures.
 - The key is write-only: it travels only in the JSON body of `POST /channels`, the input is cleared when the form is submitted, it is never shown, logged or put in a write's description, and the request that carries it is dropped from memory once the outcome is definite (it is kept only while "Check again" may need it).
 - Share appears only on a channel whose `can_share` is `true`. Each press mints a new invite with `POST /channels/{id}/invites` (CSRF, no body, so the Backend's default limits apply) and shows the link text, its expiry and its use limit, with Copy where `navigator.clipboard` exists. A refusal (for example `channel_not_shareable` or `throttled`) shows the contract message; a lost answer shows no invite and is never retried.
 - Not part of the page: writes made directly over Bluetooth or USB to a connected device, and QR camera scanning (a pasted link only).
-- Tests: `src/api/channels.test.ts`, `src/test/channels.test.tsx`, `src/writes/deviceWrites.test.tsx`, `e2e/channels.spec.ts`, and the `ch` mutants in `scripts/mutation.mjs`. All run against mocked Backends; no Backend serves these operations yet.
+- Tests: `src/api/channels.test.ts`, `src/test/channels.test.tsx`, `src/writes/deviceWrites.test.tsx`, `e2e/channels.spec.ts`, and the `ch` mutants in `scripts/mutation.mjs`. All run against mocked Backends; which Backend has these operations is in the [Reader API contract](READER_API_CONTRACT.md#contact-and-channel-writes-m5-draft).

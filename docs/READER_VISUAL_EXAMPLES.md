@@ -2,7 +2,7 @@
 
 > **Normative baseline (17 November 2026):** [MVP1 implementation design](MVP1_IMPLEMENTATION_DESIGN.md) governs milestone order, navigation, privacy, map, restricted deployment and acceptance. Real hardware and Backend API conformance still require verification.
 
-**Status:** reference notes, not an approved pixel-perfect design. This repository holds no screenshots or mockups of the Reader. An earlier version of this page pointed to concept screens kept outside the repository; those references are removed and nothing here depends on them.
+**Status:** reference notes, not an approved pixel-perfect design. This repository holds no screenshots of the Reader, and one early wireframe of the Map and Fleet screens ([`design/`](../design/README.md)), which is a concept and not the current design. An earlier version of this page pointed to concept screens kept outside the repository; those references are removed and nothing here depends on them.
 
 ## What this page offers
 

@@ -2,7 +2,7 @@
 
 > **Normative baseline (17 November 2026):** [MVP1 implementation design](MVP1_IMPLEMENTATION_DESIGN.md) governs milestone order, navigation, privacy, map, restricted deployment and acceptance. Real hardware and Backend API conformance still require verification.
 
-**Status:** design specification. Parts are implemented in the Reader and contained (see [what the Reader implements](#what-the-reader-source-implements-release-v0920)); none of it is accepted on real hardware, and the Fleet, User Admin and System Settings screens have run against a mock Backend only: the core and the facade serve part of their routes, not deployed for users.
+**Status:** design specification. Parts are implemented in the Reader and contained (see [what the Reader implements](#what-the-reader-source-implements)); none of it is accepted on real hardware, and the Fleet, User Admin and System Settings screens have run against a mock Backend only: the core and the facade serve part of their routes, not deployed for users.
 
 ## Navigation
 
@@ -37,7 +37,7 @@ The tabs:
 - **Settings:** a role-aware left menu, each section at its own route (`/settings/user`, `/settings/app`, `/settings/devices`, `/settings/fleet`, `/settings/users`, `/settings/system`). Beside the menu on a wide screen, and a drill-down with a Back link on a phone. `/settings` shows the menu with User Settings open. An unknown section, or one the session's role does not show, goes back to `/settings`.
   - User Settings: who is signed in, Sign out, the session's capabilities (useful for support) and the build.
   - App Settings for this browser: offline access, Notifications, and the Bluetooth and USB diagnostics.
-  - Device Settings: one list of the user's own devices, with the connected USB or BLE device marked (target, not yet built) and Device Management detail on the same entry where that API is served.
+  - Device Settings: one list of the user's own devices, with the connected USB or BLE device marked and Device Management detail on the same entry where that API is served.
     - Device offers, at the top of Device Settings: shown only when the session advertises the `assignment_offers` capability and at least one offer to the account is open. Each offer names the device, who offered it and when it expires, with Decline and Accept (Accept asks to confirm). A refusal is shown as a plain sentence; when the sender can no longer assign the device, or the device is held by another account, only Decline remains. After an accept the device list is read again.
   - Fleet Settings, shown only when the session's fleet capability is available: a link into the Fleet workspace, with no controls of its own.
   - User Admin and System Settings, shown only when the session's admin capability is available. Both say plainly that this Backend does not offer them yet; they have no controls. (An Instance Admin and a Fleet Owner will have distinct rights in User Admin.)

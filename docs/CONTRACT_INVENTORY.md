@@ -4,6 +4,14 @@ Every interface between components of this system, the contract that fixes it (o
 
 Case counts below come from counting the case files in `contracts/` on `main`; the `npm ci --ignore-scripts && npm test` result under "Measured results" was re-run. The mutation and replay figures were measured by running the validators in `contracts/` and every `scripts/mutation-*.mjs` script (each in its own copy of the directory, in parallel), not by copying figures from the other documents. The implementation status of the rows was re-read against the core's README. These tables are copied by hand and will drift after the next contract change: re-measure before relying on them. The facade figures from `pytest` in `reader-backend/` are of an earlier run and were not re-run for each change. Where a figure cannot be measured here it says so, and states the source of the figure the repository records.
 
+## Who owns which contract
+
+- **The firmware owns its device interface contract:** `docs/contract` in [mecon-firmware](https://github.com/hoejriis/mecon-firmware). The Connector, the command catalogue and capture here consume it.
+- **This repository owns every other contract,** the ones under `contracts/`. A change to one is a pull request here.
+- **The native app owns none.** It is a client of the contracts here and pins their versions.
+- `coverage-ingestion/v1` is owned here and derives from the work of MeshMapper, a third-party app, whose published source its compatibility route follows; the contract says so.
+- **Two contracts are missing:** monitoring (health, readiness, counters and alerts of every component) and telemetry (what the Backend publishes over MQTT, beside the receive-only subscription contract).
+
 ## Three levels of "done", never mixed
 
 | Level | Meaning | What counts as evidence |

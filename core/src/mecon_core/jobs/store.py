@@ -135,9 +135,10 @@ def _sent(a: dict) -> int:
 
 
 def _asked_again(a: dict) -> bool:
-    """The device's latest answer to the attempt is a plain ``busy``: nothing ran, and it asks for a later try."""
+    """The device's latest answer to the attempt is a plain ``busy``: nothing ran, and it asks for a later try. The code
+    of a ``busy`` to an un-numbered request is only recorded (device-dispatch/v1, section 1.1), so each one is plain."""
     answer = a["dispositions"]["device_answered"]
-    return answer is not None and answer["status"] == "busy" and answer["error"] is None
+    return answer is not None and answer["status"] == "busy" and (answer["error"] is None or a["job_number"] is None)
 
 
 @dataclass
@@ -230,7 +231,7 @@ class JobStore:
         return self._run(lambda tx: tx.create(caller, body, idempotency_key))
 
     def create_backend_job(self, device: str, request_for: Callable[[str], str], ttl_s: int | None = None) -> Answer:
-        """The Backend's own job of an un-numbered op (``deployment.authority_update``). ``request_for(request_id)``
+        """The Backend's own job of an un-numbered op (``deployment.authority_update``, ``deployment.get``). ``request_for(request_id)``
         gives the request text for the request id the store chose; it must be the plain device request
         ``{"v":1,"id":<request id>,"op":<the op>,"args":{...}}`` (``federation.api.authority_update_request``). The
         text is stored as the attempt's bytes exactly as given, with no job number and no signing, and the job is

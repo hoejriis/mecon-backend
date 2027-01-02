@@ -7,7 +7,8 @@ connection by the first job (``JobStore``: opening it is a boot, so every earlie
 
 One round (``step``):
 1. the device ids are read again and new devices subscribed (``BrokerTransport.refresh``);
-2. the store's ``tick``: expiry and the abandon deadline;
+2. the store's ``tick``: expiry and the abandon deadline; then, when it is on and due, the start of the authority
+   set's delivery (``authority_delivery``);
 3. for each open job, pick the one transport its device can be reached on now (``pick``): claim it, ask the store to
    deliver, and hand each delivery's stored bytes to that transport once the store has committed it. A job whose
    device neither can reach is not delivered at all (nothing is counted); the reason is logged once per change;
@@ -49,8 +50,9 @@ A held device is online for as long as its hold is armed: every round records it
 broker said otherwise, and a start ends the sightings a stopped core left on its holds.
 
 The sink side: a live status goes to ``devices.record_presence``; a lost broker ends the sightings on it; a device
-answer or event goes to the store; a broker's acceptance to ``transport_ack``. Nothing here logs a request's bytes
-(they may carry a write-only argument) or the broker credential.
+answer or event goes to the store, and the Deployment record an answer carries to ``devices.record_authority``; a
+broker's acceptance to ``transport_ack``. Nothing here logs a request's bytes (they may carry a write-only argument) or
+the broker credential.
 """
 from __future__ import annotations
 
@@ -61,6 +63,7 @@ from typing import TypeVar
 
 from ..db import after_commit
 from ..devices import api as devices_api
+from .authority_delivery import AuthorityDelivery
 from .broker import BrokerTransport
 from .device_ports import DeviceAuthority, DeviceReach
 from .hold import HOLD_BROKER, HOLD_NEVER_SENT, HoldTransport
@@ -83,11 +86,13 @@ Write = Callable[[Callable[[sqlite3.Connection], T]], T]
 class BrokerWorker:
     def __init__(self, write: Write, transport: BrokerTransport, *, signer: Signer, clock: Clock = wall_clock,
                  settings: Settings = WORKER_SETTINGS, routes: RouteSettings = ROUTE_DEFAULTS,
-                 name: str = WORKER_NAME, log: logging.Logger = LOG, hold: HoldTransport | None = None) -> None:
+                 name: str = WORKER_NAME, authority: AuthorityDelivery | None = None,
+                 log: logging.Logger = LOG, hold: HoldTransport | None = None) -> None:
         self.write, self.transport, self.clock, self.name, self.log = write, transport, clock, name, log
         self.store: JobStore = write(lambda c: JobStore(
             c, clock=clock, authority=DeviceAuthority(c, clock), signer=signer, settings=settings,
             reach=DeviceReach(c, clock), routes=routes))
+        self.authority = authority  # starts the authority set's delivery (``[deployment] deliver_updates``); None: off
         self.held: dict[str, str] = {}  # job -> the reason last logged for not delivering it
         self.hold = hold
         transport.sink = self
@@ -157,6 +162,8 @@ class BrokerWorker:
         self.transport.refresh()
         self.keep_held_online()
         self._store(lambda s: s.tick())
+        if self.authority is not None:
+            self.authority.round(self._store, lambda d: self.pick(d)[0] is not None, int(self.clock()))
         out = []
         due = self._store(lambda s: s.open_jobs())
         open_ids = {job_id for job_id, _ in due}
@@ -286,11 +293,17 @@ class BrokerWorker:
         self.write(job)
 
     def answer(self, result: dict) -> None:
-        def job(s: JobStore) -> None:
+        """A device's answer, and what it says of the device, in one write: its Deployment record, kept only from an
+        answer the job store took (a late or a second one says nothing new), and its return from a reboot."""
+        now = int(self.clock())
+
+        def op(s: JobStore) -> None:
             r = s.device_answer(result).response
+            if r["outcome"] == "applied" and "deployment" in result:
+                devices_api.record_authority(s.conn, result["signed_by"], result["deployment"], now)
             if r["outcome"] == "returned":  # a change of the device that its readers must see as one
-                devices_api.bump_revision(s.conn, r["device"], int(self.clock()))
-        self._store(job)
+                devices_api.bump_revision(s.conn, r["device"], now)
+        self._store(op)
 
     def event(self, result: dict) -> None:
         self._store(lambda s: s.device_event(result))

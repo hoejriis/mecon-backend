@@ -143,7 +143,14 @@ def build_broker(core: Core, envelopes: "jobs_api.Envelopes | None" = None,
         if envelopes is None and signer is not None:
             envelopes = jobs_api.device_envelopes(signer, read, clock=core.clock)
         writer = core.writers[jobs_api.MODULE.file]
-        return jobs_api.BrokerService(cfg, lambda job: writer.call(job, timeout=60), envelopes, node_key=node_key, **kw)
+        dep = core.cfg.deployment
+        authority = None
+        if dep is not None and dep.deliver_updates:
+            if federation_api.MODULE.name in core.at_head_missing():
+                raise StartRefused("deployment.deliver_updates needs the federation module at its head")
+            authority = jobs_api.AuthorityDelivery(signer.authority_revision)  # type: ignore[union-attr]
+        return jobs_api.BrokerService(cfg, lambda job: writer.call(job, timeout=60), envelopes, node_key=node_key,
+                                      authority=authority, **kw)
     except ConfigError as e:
         raise StartRefused(str(e)) from None
 

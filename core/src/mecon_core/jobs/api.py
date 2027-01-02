@@ -30,8 +30,10 @@ then name the route and the delivery each handover went out on.
   the three ``Envelopes`` ports as the running core builds them from ``[signer]``. Without ``[signer]`` a core with
   ``[broker]`` refuses to start.
 - ``JobStore.create_backend_job``: the Backend's own job of an op with no job number and no manager signature
-  (``deployment.authority_update``, device-dispatch/v1 section 1.1), made from a builder of the request text; no route
-  calls it. ``UPDATE_OP`` names the op.
+  (``deployment.authority_update`` and ``deployment.get``, device-dispatch/v1 section 1.1), made from a builder of the
+  request text; no route calls it. ``UPDATE_OP`` and ``RECORD_OP`` name the ops.
+- ``AuthorityDelivery``: what makes those jobs, run by the broker worker when ``[deployment] deliver_updates`` is on: it
+  reads what each device holds and updates the ones behind.
 - ``DeviceJobs`` and ``dm_routes``: the device-management operations that make and manage jobs over the store
   (contracts/device-management/v1: ``previewOperation``, ``applyPreview``, ``getJob``, ``listJobs`` and ``cancelJob``),
   served when the app is given a ``DeviceJobs`` (``dm``, ``dm_http``). Only ``device.reboot`` is carried.
@@ -43,9 +45,10 @@ from __future__ import annotations
 from ..migrations import ModuleSpec
 from .catalogue import CATALOGUE
 from .device_ports import BACKEND, DeviceAuthority, DeviceReach, DeviceTopicIds, DeviceVerifier
-from .dispatch import UPDATE_OP
+from .dispatch import RECORD_OP, UPDATE_OP
 from .dispatcher import Dispatcher, Sent
 from .migrations import STEPS
+from .authority_delivery import AuthorityDelivery
 from .broker import BrokerTransport, LinkDown
 from .dm import DeviceJobs
 from .broker_status import broker_status_routes
@@ -86,4 +89,4 @@ __all__ = ["HoldTransport", "HOLD_RECHECK_S", "hold_route", "MODULE", "JobStore"
            "BrokerTransport", "BrokerWorker", "LinkDown", "WORKER_SETTINGS", "Envelopes", "Verifier", "DeviceIds",
            "DeviceTopicIds", "DeviceVerifier", "DeviceSigner", "ManagerKey", "SignerRefused", "generate_key_file",
            "load_manager_key", "KeyGenerationFailed", "device_envelopes", "DeviceJobs", "dm_routes", "UPDATE_OP", "submit",
-           "job_read_routes", "broker_status_routes"]
+           "job_read_routes", "broker_status_routes", "RECORD_OP", "AuthorityDelivery"]

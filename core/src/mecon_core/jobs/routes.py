@@ -370,11 +370,11 @@ class RouteTx:
     @staticmethod
     def closed(u: dict) -> bool:
         """Send safety: never delivered again once it ended, or once any device answer other than a plain ``busy``
-        arrived (it may mean it ran)."""
+        arrived (it may mean it ran). Any ``busy`` to an un-numbered request is plain: its code is only recorded."""
         if u["ended"] is not None:
             return True
         a = u["dispositions"]["device_answered"]
-        return a is not None and not (a["status"] == "busy" and a["error"] is None)
+        return a is not None and not (a["status"] == "busy" and (a["error"] is None or u["job_number"] is None))
 
     def deliver(self, u: dict, job: str | None = None) -> dict:
         """One delivery of the stored bytes over the first eligible route, or the reason none was sent."""

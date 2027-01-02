@@ -52,7 +52,7 @@ A command is checked **before anything is signed**, against the device's role. T
 
 A refused command is `invalid` at the job lifecycle's create, and nothing is created, signed or sent. The reason is for the Backend's own use: an error body never says which check failed.
 
-### 1.1 An un-numbered, unsigned op
+### 1.1 The un-numbered, unsigned ops
 
 `deployment.authority_update` delivers the Deployment's authority set, with any root rotation statements before it, to a device that already holds a Deployment record. It differs from every other op in four ways, and the catalogue says so with `numbered` false, `signed` false and `routes`:
 - **It is already signed.** The request carries the set and its signature (and each rotation statement with its signature), made by the Deployment's authority key itself. The Backend adds no manager signature and no wrapper, and stores and delivers the request text exactly as it built it. The job store never passes it to the signer.
@@ -61,6 +61,12 @@ A refused command is `invalid` at the job lifecycle's create, and nothing is cre
 - **It goes over `direct` or `reader_bridge` only,** never `lora_relay` (`relay` is false), and a gateway named for it is refused `not_relayable`.
 
 The args are `authority_set`, `authority_set_sig` and, when the device is behind, `rotations` (1 to 8 statements, oldest first, each `{rotation, sig}`). **The Backend refuses before anything is sent** with `device_needs_cable` (the device is ahead of the Deployment, more than 8 epochs behind, or holds a key the statements do not continue) and `foreign_deployment` (the device belongs to another Deployment); the device refuses with its own codes (`bad_authority_set`, `untrusted_authority_key`, `bad_authority_signature`, `wrong_deployment`, `stale_revision`, `deployment_record_corrupt`), each under `refused`.
+
+`deployment.get` reads the device's Deployment record and is un-numbered and unsigned in the same way, `internal` and over `direct` or `reader_bridge` only. It takes no args and changes nothing. **It is sent plain, not signed by the manager:** the device answers it to any caller, and refuses a signed request that names a newer authority revision than it holds (`authority_revision_ahead`), which is exactly the device this read is for.
+
+**The record in an answer.** The `ok` answer to `deployment.get` carries `deployment`: `state` (`provisioned`, `none` or `corrupt`) and, when it is `provisioned`, the `deployment_id`, `authority_epoch` and `authority_revision` the device holds. The `ok` answer to `deployment.authority_update` carries it too when the device gave it. The Backend keeps the latest record of each device, and it is what tells the Backend whether a device is behind.
+
+**When the Backend reads and updates.** It reads a device it holds no record for, and one whose last `deployment.authority_update` or `deployment.get` ended after the record was taken, whatever the outcome. It updates a device whose record is of this Deployment and behind the set the Backend holds. One such request to a device is open at a time, and after one that did not help the next waits an hour, then twice as long each time, at most a day.
 
 ## 2. Dispositions
 
@@ -90,7 +96,7 @@ A set `signed`, `transport_accepted` or `acked` never changes, and `rf_transmitt
 - `failed` can follow the device's write (`storage`, `result-expired`), so the job ends `unknown`, never `failed`.
 - `busy` (`rate-limited`, `no-memory`, `marks`) leaves the request standing for the next delivery.
 
-Reading the device's record with `deployment.get` is what settles an `unknown`. **The same answer applied twice is recorded once:** once an answer that is not a plain `busy` has been applied, a later answer to the request is ignored and counted.
+Reading the device's record with `deployment.get` is what settles an `unknown`. The job itself stays `unknown`; the device's record then says what the device holds. `deployment.get` changes nothing, so every answer to it but `ok` and `busy` means nothing ran, and an `ok` without a well-formed record is ignored and counted. **The same answer applied twice is recorded once:** once an answer that is not a plain `busy` has been applied, a later answer to the request is ignored and counted.
 
 **Statuses:** `ok`, `refused`, `invalid`, `unknown-op`, `unsupported-version`, `busy` and `failed`. Their meaning, with the error codes:
 

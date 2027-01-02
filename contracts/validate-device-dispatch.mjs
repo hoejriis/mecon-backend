@@ -56,11 +56,11 @@ export function validateDeviceDispatch(dir = 'device-dispatch/v1') {
     if (!Array.isArray(o.cancellable_states) || o.cancellable_states.some((x) => !ALL_STATES.includes(x)) || (o.internal && o.cancellable_states.length)) fail(`catalogue: ${o.op} cancellable_states`);
     if (o.internal ? o.status_read !== null : !CATALOGUE.ops.some((x) => x.op === o.status_read && x.internal && !x.changes_state)) fail(`catalogue: ${o.op} status_read must be null for an internal op, else an internal read op`);
     if (typeof o.changes_state !== 'boolean' || typeof o.internal !== 'boolean' || typeof o.relay !== 'boolean') fail(`catalogue: ${o.op} changes_state, internal and relay must be booleans`);
-    // Section 1.1: an un-numbered op is the Backend's own plain delivery of a request the Deployment's authority key signed.
+    // Section 1.1: an un-numbered op is the Backend's own plain delivery of a request the device takes with no manager signature.
     if ('numbered' in o || 'signed' in o || 'routes' in o) {
-      if (o.numbered !== false || o.signed !== false || !o.internal || o.relay || o.changes_state !== true) fail(`catalogue: ${o.op} is un-numbered and unsigned only as an internal, state-changing op that is not relayed`);
+      if (o.numbered !== false || o.signed !== false || !o.internal || o.relay) fail(`catalogue: ${o.op} is un-numbered and unsigned only as an internal op that is not relayed`);
       if (!Array.isArray(o.routes) || !o.routes.length || o.routes.some((k) => !['direct', 'reader_bridge'].includes(k)) || new Set(o.routes).size !== o.routes.length) fail(`catalogue: ${o.op} routes must list direct and reader_bridge only`);
-      if (!Array.isArray(o.backend_refusals) || !Array.isArray(o.device_refusals) || !o.backend_refusals.length || !o.device_refusals.length) fail(`catalogue: ${o.op} backend_refusals and device_refusals`);
+      if (o.changes_state && (!Array.isArray(o.backend_refusals) || !Array.isArray(o.device_refusals) || !o.backend_refusals.length || !o.device_refusals.length)) fail(`catalogue: ${o.op} backend_refusals and device_refusals`);
     }
     if (o.relay && RADIO_OPS.includes(o.op)) fail(`catalogue: ${o.op} is a radio send of its own, and cannot be relayed`);
     if (o.args?.type !== 'object' || o.args.additionalProperties !== false || !Array.isArray(o.args.required)) fail(`catalogue: ${o.op} args must be a closed object schema with required fields`);

@@ -71,6 +71,8 @@
     [deployment]                  # optional; this peer is its Deployment's authority (needs [signer])
     root_key_file = "/run/secrets/root_key"             # the root (DAK) Ed25519 seed, 64 hex characters (mode 600)
     deployment_id = "dep_<32 lowercase hex>"            # as mecon-core deployment create printed it
+    deliver_updates = false       # optional (false); true: read what each device holds, and send the held authority set
+                                  # to every device behind it (needs [broker])
 
     [enrolment]                   # optional; serves device enrolment (needs [deployment] and [identity])
     peer_id = "peer-a"            # this peer's id on the enrolment jobs it owns
@@ -168,6 +170,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "deployment": {
         "root_key_file": (str, True, None),
         "deployment_id": (str, True, None),
+        "deliver_updates": (bool, False, None),
     },
     "enrolment": {
         "peer_id": (str, True, None),
@@ -292,6 +295,7 @@ class DeploymentConfig:
     is read at start only, with the manager key's custody checks."""
     root_key_file: str
     deployment_id: str
+    deliver_updates: bool = False
 
 
 @dataclass(frozen=True)
@@ -528,7 +532,10 @@ def _deployment(values: dict[str, dict[str, object]], signer: SignerConfig | Non
         raise ConfigError("[deployment] needs [signer]: the authority set lists this peer's manager key")
     if signer.deployment_id != dep[4:]:
         raise ConfigError("signer.deployment_id is not deployment.deployment_id without its dep_ prefix")
-    return DeploymentConfig(root_key_file=str(d["root_key_file"]), deployment_id=dep)
+    deliver = bool(d.get("deliver_updates", False))
+    if deliver and values.get("broker") is None:
+        raise ConfigError("deployment.deliver_updates needs [broker]: an update goes to a device over a broker")
+    return DeploymentConfig(root_key_file=str(d["root_key_file"]), deployment_id=dep, deliver_updates=deliver)
 
 
 def _enrolment(values: dict[str, dict[str, object]], deployment: DeploymentConfig | None,

@@ -22,6 +22,7 @@ from collections.abc import Callable
 
 from ..config import BrokerConfig, BrokerUrl, ConfigError, SignerConfig, read_secret_file
 from ..devices import api as devices_api
+from .authority_delivery import AuthorityDelivery
 from .broker import BrokerTransport, Link
 from .hold import HoldTransport
 from .device_ports import DeviceTopicIds, DeviceVerifier, Read
@@ -60,11 +61,13 @@ class BrokerService:
     def __init__(self, cfg: BrokerConfig, write: Write, envelopes: Envelopes | None, *, clock: Clock = wall_clock,
                  link: Callable[[BrokerUrl, BrokerConfig, BrokerTransport], Link] = paho_link,
                  node_key: Callable[[str], str | None] | None = None,
+                 authority: AuthorityDelivery | None = None,
                  log: logging.Logger = LOG) -> None:
         if envelopes is None:
             raise ConfigError(NO_ENVELOPES)
         read_secret_file(cfg.credential_file, what="broker.credential_file")  # refuse now, not at the first connect
         self.cfg, self.write, self.envelopes, self.clock, self.log = cfg, write, envelopes, clock, log
+        self.authority = authority
         self.transport = BrokerTransport({}, envelopes.device_ids, envelopes.verifier, clock)
         self.transport.links = {u.name: link(u, cfg, self.transport) for u in cfg.brokers}
         # The hold transport (``/gateway/ws``) answers through the same worker, as its sink. Without a ``node_key``
@@ -78,7 +81,7 @@ class BrokerService:
 
     def start(self) -> None:
         self.worker = BrokerWorker(self.write, self.transport, signer=self.envelopes.signer, clock=self.clock,
-                                   hold=self.hold)
+                                   authority=self.authority, hold=self.hold)
         self.transport.refresh()
         for link in self.transport.links.values():
             link.start()

@@ -36,6 +36,9 @@
 - ``device_identity`` and ``topic_ids``: an enrolled device's own id on the broker topics (32 lowercase hex) and its
   node key, read now, for the jobs module's ``DeviceIds`` and ``Verifier``; ``open_signed_result``: a device's signed
   result opened with a node key (``proofs``).
+- ``record_authority``, ``authority_record`` and ``deployment_record``: what a device last said it holds of the
+  Deployment's authority, written and read, and that record taken from a signed result. The jobs module records it from
+  an answer and decides from it which devices are behind.
 - ``end_credentials`` and ``lifecycle_after``: a Fleet Owner's removal, revocation or report of loss of a device (its
   assignment ends, its lifecycle changes, its broker login is marked for removal, its pending offer is withdrawn, a removal takes it out of its fleet;
   one audit entry, and one for the offer), in the caller's write transaction, for the jobs module's device-management operations. A removed
@@ -84,7 +87,7 @@ from .offers import end_credentials, open_offer
 from .offers import move as move_device
 from .offers import pending as pending_offer
 from .offers import withdraw as withdraw_offer
-from .proofs import open_signed_result
+from .proofs import deployment_record, open_signed_result
 from .reads import read_routes
 from .receivers import MAX_ANSWER_BYTES as RECEIVERS_MAX_BYTES
 from .receivers import MAX_KEYS as RECEIVERS_MAX_KEYS
@@ -92,12 +95,12 @@ from .receivers import OwnerUnknown as ReceiversOwnerUnknown
 from .receivers import receiver_sets, version_of as receivers_version
 from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PRESENCE_STALE_S, DevicesRefused,
-                    assignment_skip, audit as record_audit, broker_login_of, bump_revision,
+                    assignment_skip, audit as record_audit, authority_record, broker_login_of, bump_revision,
                     capabilities as device_capabilities, clean_name, device_exists, device_facts,
                     devices_without_broker_login, fleets_without_owner, import_assignment, import_device, import_fleet,
                     end_sightings, import_revoke, import_role, lifecycle_after, live_assignment, live_holder,
                     may_hold, presence,
-                    record_broker_login,
+                    record_authority, record_broker_login,
                     record_presence, revision as device_revision)
 from .store import role_of as fleet_role
 from .store import fleet_exists as _fleet_exists
@@ -176,4 +179,5 @@ __all__ = ["MODULE", "routes", "receiver_sets", "receivers_version", "ReceiversO
            "fleet_accounts", "owned_fleets", "fleets_without_owner", "live_assignment", "device_capabilities",
            "device_revision", "bump_revision", "record_audit", "end_credentials", "lifecycle_after",
            "usable_devices", "check_offer", "make_offer", "pending_offer", "open_offer", "withdraw_offer",
-           "OFFER_TTL_DEFAULT_S", "OFFER_TTL_MIN_S", "OFFER_TTL_MAX_S"]
+           "OFFER_TTL_DEFAULT_S", "OFFER_TTL_MIN_S", "OFFER_TTL_MAX_S",
+           "deployment_record", "record_authority", "authority_record"]

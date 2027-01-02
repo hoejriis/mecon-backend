@@ -64,6 +64,11 @@ Step 8: an offer to an email address (contracts/device-management/v1, ``dm-offer
 - ``devices_offers`` is rebuilt: an offer names exactly one of ``account_id`` and ``address`` (the normalised address), and
   the address never changes either. The step down keeps the offers made to an account; it cannot keep one made to an
   address, which the older schema has no place for.
+
+Step 9: ``devices_authority``, one row per device whose Deployment record the Backend has read: its ``state`` and, for a
+provisioned device, the Deployment, the authority epoch and the authority revision it said it holds, and when
+(``seen_at``). Written from the read-back of its enrolment and from its answers to ``deployment.get`` and
+``deployment.authority_update``. No row: never read.
 """
 from __future__ import annotations
 
@@ -534,5 +539,24 @@ INSERT INTO devices_offers_old ({_OFFERS_COPIED}) SELECT {_OFFERS_COPIED} FROM d
 DROP TABLE devices_offers;
 ALTER TABLE devices_offers_old RENAME TO devices_offers;
 """ + _OFFERS_INDEXES + _OFFERS_FIXED + _OFFERS_FINAL,
+    ),
+    Step(
+        9,
+        up=f"""
+CREATE TABLE devices_authority (
+    device_id          TEXT    PRIMARY KEY REFERENCES devices_devices (device_id),
+    state              TEXT    NOT NULL CHECK (state IN ('provisioned', 'none', 'corrupt')),
+    deployment_id      TEXT    CHECK (deployment_id IS NULL OR {_hex('deployment_id', 32)}),
+    authority_epoch    INTEGER CHECK (authority_epoch BETWEEN 1 AND 4294967295),
+    authority_revision INTEGER CHECK (authority_revision BETWEEN 1 AND 4294967295),
+    seen_at            INTEGER NOT NULL,
+    CHECK ((state = 'provisioned') = (deployment_id IS NOT NULL)
+       AND (state = 'provisioned') = (authority_epoch IS NOT NULL)
+       AND (state = 'provisioned') = (authority_revision IS NOT NULL))
+) WITHOUT ROWID;
+""",
+        down="""
+DROP TABLE devices_authority;
+""",
     ),
 )

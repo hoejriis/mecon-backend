@@ -442,6 +442,29 @@ def record_presence(conn: sqlite3.Connection, device_id: str, online: bool, sour
     return "recorded"
 
 
+def record_authority(conn: sqlite3.Connection, device_id: str, record: dict, now: int) -> None:
+    """What the device says it holds of the Deployment's authority, in the caller's write transaction: the latest word
+    replaces the one before, a lower revision included (a device can be reset). ``record`` is ``state`` and, for a
+    provisioned device, ``deployment_id``, ``authority_epoch`` and ``authority_revision``; the table refuses another
+    shape."""
+    if not device_exists(conn, device_id):
+        raise DevicesRefused("not_found")
+    conn.execute("INSERT INTO devices_authority (device_id, state, deployment_id, authority_epoch, authority_revision, "
+                 "seen_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET state = excluded.state, "
+                 "deployment_id = excluded.deployment_id, authority_epoch = excluded.authority_epoch, "
+                 "authority_revision = excluded.authority_revision, seen_at = excluded.seen_at",
+                 (device_id, record["state"], record.get("deployment_id"), record.get("authority_epoch"),
+                  record.get("authority_revision"), now))
+
+
+def authority_record(conn: sqlite3.Connection, device_id: str) -> dict | None:
+    """The record ``record_authority`` last wrote for the device, with ``seen_at``, or None when it was never read."""
+    row = conn.execute("SELECT state, deployment_id, authority_epoch, authority_revision, seen_at FROM "
+                       "devices_authority WHERE device_id = ?", (device_id,)).fetchone()
+    return None if row is None else dict(zip(
+        ("state", "deployment_id", "authority_epoch", "authority_revision", "seen_at"), row))
+
+
 def end_sightings(conn: sqlite3.Connection, broker: str, now: int) -> int:
     """Every device last seen online on ``broker`` is offline now, in the caller's write transaction: what said so has
     ended. Returns how many."""

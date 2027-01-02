@@ -9,7 +9,9 @@ import re
 from . import schema
 from .catalogue import OPS, numbered
 
-UPDATE_OP = "deployment.authority_update"  # the un-numbered, unsigned op (device-dispatch/v1, section 1.1)
+UPDATE_OP = "deployment.authority_update"  # the un-numbered, unsigned ops (device-dispatch/v1, section 1.1)
+RECORD_OP = "deployment.get"
+_DEPLOYMENT = re.compile(r"[0-9a-f]{32}")
 _CODE = re.compile(r"[a-z][a-z0-9_-]{0,63}")  # an error code of the device
 ANSWER_STATUSES = ("ok", "refused", "invalid", "unknown-op", "unsupported-version", "busy", "failed")
 # Each error code and the one status it may come with.
@@ -77,8 +79,8 @@ def classify(r: dict, command: dict, deliveries: int = 1) -> str | None:
     status = r.get("status")
     if status not in ANSWER_STATUSES:
         return None
-    if command["op"] == UPDATE_OP:
-        return _classify_update(r, status, deliveries)
+    if un_numbered(command["op"]):
+        return _classify_un_numbered(r, command["op"], status, deliveries)
     error = r.get("error")
     extras = "outcome" in r or "duty_held" in r
     if error is not None:
@@ -127,20 +129,39 @@ def classify(r: dict, command: dict, deliveries: int = 1) -> str | None:
     return None
 
 
-def _classify_update(r: dict, status: str, deliveries: int) -> str | None:
-    """The answer to a ``deployment.authority_update`` (device-dispatch/v1, section 1.1). The status decides, and the
+def well_formed_record(d: object) -> bool:
+    """The device's Deployment record as an answer gives it (section 1.1): ``state`` alone, or, for a provisioned
+    device, with the Deployment, the authority epoch and the authority revision it holds."""
+    if not isinstance(d, dict):
+        return False
+    if d.get("state") != "provisioned":
+        return d in ({"state": "none"}, {"state": "corrupt"})
+    dep = d.get("deployment_id")
+    return (set(d) == {"state", "deployment_id", "authority_epoch", "authority_revision"}
+            and isinstance(dep, str) and _DEPLOYMENT.fullmatch(dep) is not None
+            and all(isinstance(d[k], int) and not isinstance(d[k], bool) and 1 <= d[k] <= 0xFFFFFFFF
+                    for k in ("authority_epoch", "authority_revision")))
+
+
+def _classify_un_numbered(r: dict, op: str, status: str, deliveries: int) -> str | None:
+    """The answer to an un-numbered op (device-dispatch/v1, section 1.1). The status decides, and the
     code is only recorded. ``ok`` is final. ``failed`` can follow the device's write, so it proves neither way. A
     refusal proves nothing ran only when the request was delivered once: a device that applied an earlier delivery
-    refuses the same rotations."""
+    refuses the same rotations. ``deployment.get`` changes nothing, so its refusal and its failure prove nothing ran
+    however often it was delivered, and its ``ok`` must carry the device's record."""
     if any(k in r for k in ("state", "mark", "outcome", "duty_held")):
         return None
     error = r.get("error")
     if error is not None and not (status != "ok" and isinstance(error, str) and _CODE.fullmatch(error)):
         return None
+    if "deployment" in r and not (status == "ok" and well_formed_record(r["deployment"])):
+        return None
     if status == "ok":
-        return "final_success"
+        return "final_success" if op != RECORD_OP or "deployment" in r else None
     if status == "busy":
         return "busy"
+    if op == RECORD_OP:
+        return "nothing_ran"
     return "unknown_state" if status == "failed" or deliveries > 1 else "nothing_ran"
 
 

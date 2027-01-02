@@ -481,6 +481,9 @@ class Enrolments:
             if "UNIQUE" in str(e):
                 raise Refused("already_enrolled") from None
             raise
+        holds = proofs.deployment_record(rb)
+        if holds is not None:
+            store.record_authority(c, device_id, holds, now)
         if assignee is not None:
             try:
                 store.assign(c, device_id, assignee, now, actor)

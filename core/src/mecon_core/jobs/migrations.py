@@ -71,6 +71,10 @@ counter; ``jobs_hellos``: each ``hello`` request asked for it). The schema holds
 
 - The acknowledgement and its counter are written once. A counter after the reboot is higher than the one before.
 - A registered reboot is ``succeeded`` only once its device's return is recorded. A ``hello`` request never changes.
+
+Step 10: a second op with no job number, ``deployment.get`` (the read of a device's Deployment record). Only the two
+triggers of step 5 change. Going down is refused while a ``deployment.get`` job is open: the code of step 9 does not
+know the op.
 """
 from __future__ import annotations
 
@@ -458,7 +462,7 @@ DROP TABLE jobs_dm_previews;
 STEPS = STEPS + (STEP_2, STEP_3, STEP_4)
 
 
-_UNNUMBERED_OP = "deployment.authority_update"  # the one op with no job number (contracts/device-dispatch/v1, 1.1)
+_UNNUMBERED_OP = "deployment.authority_update"  # step 5's one op with no job number
 
 
 # Step 5 changes two tables by SQLite's table rebuild (sqlite.org/lang_altertable.html, "Making Other Kinds Of
@@ -902,3 +906,38 @@ DROP TABLE jobs_reboots;
 )
 
 STEPS = STEPS + (STEP_7, STEP_8, STEP_9)
+
+
+_UNNUMBERED_OPS = "IN ('deployment.authority_update', 'deployment.get')"
+
+
+def _number_fits_its_op(fits: str) -> str:
+    return f"""
+DROP TRIGGER jobs_request_number_fits_its_op;
+DROP TRIGGER jobs_attempt_number_fits_its_op;
+CREATE TRIGGER jobs_attempt_number_fits_its_op BEFORE INSERT ON jobs_attempts
+WHEN (NEW.job_number IS NULL) IS NOT (COALESCE(json_extract((SELECT command FROM jobs_jobs WHERE seq = NEW.job_seq),
+                                                           '$.op'), '') {fits})
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_and_op');
+END;
+CREATE TRIGGER jobs_request_number_fits_its_op BEFORE INSERT ON jobs_requests
+WHEN (NEW.job_number IS NULL) IS NOT (COALESCE(json_extract(NEW.command, '$.op'), '') {fits})
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_and_op');
+END;
+"""
+
+
+STEP_10 = Step(
+    10,
+    up=_number_fits_its_op(_UNNUMBERED_OPS),
+    down="""
+CREATE TABLE jobs_no_open_read (n INTEGER CHECK (n = 0));
+INSERT INTO jobs_no_open_read SELECT count(*) FROM jobs_jobs
+ WHERE state IN ('accepted', 'dispatched', 'running') AND json_extract(command, '$.op') = 'deployment.get';
+DROP TABLE jobs_no_open_read;
+""" + _number_fits_its_op(f"= '{_UNNUMBERED_OP}'"),
+)
+
+STEPS = STEPS + (STEP_10,)

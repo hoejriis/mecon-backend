@@ -428,6 +428,58 @@
    }
   },
   {
+   "note": "deployment.get by the Backend",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "deployment.get",
+    "args": {}
+   },
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "note": "deployment.get to a repeater",
+   "by": "backend",
+   "role": "repeater",
+   "command": {
+    "op": "deployment.get",
+    "args": {}
+   },
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "note": "deployment.get requested by a caller",
+   "by": "caller",
+   "role": "companion",
+   "command": {
+    "op": "deployment.get",
+    "args": {}
+   },
+   "expect": {
+    "valid": false,
+    "reason": "internal_op"
+   }
+  },
+  {
+   "note": "deployment.get with an argument",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "deployment.get",
+    "args": {
+     "full": true
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reason": "invalid_args"
+   }
+  },
+  {
    "note": "deployment.authority_update requested by a caller",
    "by": "caller",
    "role": "companion",

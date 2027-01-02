@@ -199,6 +199,23 @@ test('the answer to the un-numbered op has no state, and its status decides what
   }
 });
 
+test('deployment.get is internal, un-numbered and unsigned, and its ok must carry a well-formed record', () => {
+  const o = CATALOGUE.ops.find((x) => x.op === 'deployment.get');
+  assert.deepEqual([o.numbered, o.signed, o.internal, o.relay, o.changes_state, o.routes], [false, false, true, false, false, ['direct', 'reader_bridge']]);
+  const get = { op: 'deployment.get', args: {} };
+  assert.equal(validateCommand(get, 'companion', 'caller').reason, 'internal_op');
+  const record = { state: 'provisioned', deployment_id: 'ab'.repeat(16), authority_epoch: 2, authority_revision: 3 };
+  const got = (x) => classify(answer({ op: 'deployment.get', ...x }), get)?.kind ?? null;
+  for (const deployment of [record, { state: 'none' }, { state: 'corrupt' }]) assert.equal(got({ deployment }), 'final_success');
+  for (const deployment of [undefined, null, {}, { state: 'unknown' }, { state: 'provisioned' }, { ...record, state: 'none' }, { ...record, authority_epoch: 0 },
+    { ...record, authority_revision: '3' }, { ...record, deployment_id: 'AB'.repeat(16) }, { ...record, extra: 1 }]) assert.equal(got({ deployment }), null, JSON.stringify(deployment));
+  assert.equal(got({ status: 'busy', error: 'no-memory' }), 'busy');
+  assert.equal(got({ status: 'busy', deployment: record }), null, 'a record under another status');
+  for (const status of ['failed', 'refused', 'unknown-op']) assert.equal(classify(answer({ op: 'deployment.get', status }), get, 2).kind, 'nothing_ran', status);
+  assert.equal(classify(answer({ deployment: record }), unnumbered.command).kind, 'final_success', 'the update gives the record too');
+  assert.equal(classify(answer({ deployment: {} }), unnumbered.command), null);
+});
+
 test('a refusal of the un-numbered op after a second delivery proves nothing: an earlier one may have been applied', () => {
   const refused = answer({ status: 'refused', error: 'untrusted_authority_key' });
   assert.equal(classify(refused, unnumbered.command, 1).kind, 'nothing_ran');

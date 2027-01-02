@@ -348,6 +348,44 @@ def test_the_jobs_ports_read_the_enrolled_id_and_open_answers_with_the_enrolled_
     assert DeviceTopicIds(read).topic_ids() == {}
 
 
+RECORD = {"state": "provisioned", "deployment_id": "ab" * 16, "authority_epoch": 2, "authority_revision": 3}
+
+
+def test_the_verifier_opens_a_read_of_the_record_only_with_a_well_formed_record(w):
+    device = w.enrol(MADE_UP, FW_UID)
+    v = DeviceVerifier(lambda fn: fn(w.conn))
+    env = {"v": 1, "id": "rq-4", "status": "ok", "op": "deployment.get", "usig_boot": 3, "usig_seq": 10}
+
+    def opened(result):
+        return v.open(device, MADE_UP.result({**env, "result": result}).encode())
+    # The firmware's result carries more (names, marks, members): only what the contract names is passed on.
+    assert opened({**RECORD, "deployment_name": "Home", "provision_revision": 1})["deployment"] == RECORD
+    assert opened({"state": "none", "extra": 1})["deployment"] == {"state": "none"}
+    assert opened({"state": "corrupt"})["deployment"] == {"state": "corrupt"}
+    for bad in ({}, [], {"state": "other"}, {"state": "provisioned"}, {**RECORD, "authority_epoch": 0},
+                {**RECORD, "authority_revision": True}, {**RECORD, "authority_revision": 2 ** 32},
+                {**RECORD, "deployment_id": "AB" * 16}, {**RECORD, "deployment_id": 5}):
+        assert opened(bad) is None, bad
+    assert v.open(device, MADE_UP.result(env).encode()) is None
+    busy = {**env, "status": "busy", "error": "no-memory"}
+    assert v.open(device, MADE_UP.result(busy).encode()) == {"signed_by": device, "request_id": "rq-4",
+                                                            "status": "busy", "op": "deployment.get",
+                                                            "error": "no-memory"}
+
+
+def test_an_enrolment_records_what_the_read_back_says_the_device_holds(w):
+    first = w.enrol(MADE_UP, FW_UID)  # its read-back names no epoch and no revision: nothing is known yet
+    assert devices_api.authority_record(w.conn, first) is None
+    out = w.open(key="k-second")
+    uid, dep = "0f" * 16, "ab" * 16
+    w.en.deployment = {**w.en.deployment, "deployment_id": dep}
+    assert w.do("bind", w.owner, out["enrolment_id"], w.bind_body(out, NODE, uid))[0] == 200
+    back = w.read_back(NODE, uid, **RECORD)
+    status, done = w.do("confirm", w.owner, out["enrolment_id"], back)
+    assert (status, done["state"]) == (200, "completed")
+    assert devices_api.authority_record(w.conn, done["device_id"]) == {**RECORD, "seen_at": w.now}
+
+
 def test_the_verifier_opens_the_answer_to_the_un_numbered_op_by_its_op_and_never_without_one(w):
     device = w.enrol(MADE_UP, FW_UID)
     v = DeviceVerifier(lambda fn: fn(w.conn))
@@ -361,6 +399,10 @@ def test_the_verifier_opens_the_answer_to_the_un_numbered_op_by_its_op_and_never
         "signed_by": device, "request_id": "rq-4", "status": "ok", "op": op}
     refused = {"v": 1, "id": "rq-5", "status": "refused", "error": "bad_authority_set", "op": op, "usig_boot": 3,
                "usig_seq": 11}
+    whole = {**record, "deployment_id": "ab" * 16}
+    assert v.open(device, MADE_UP.result({**ok, "result": whole}).encode())["deployment"] == {
+        "state": "provisioned", "deployment_id": "ab" * 16, "authority_epoch": 2, "authority_revision": 2}
+    assert "deployment" not in v.open(device, MADE_UP.result({**refused, "result": whole}).encode())
     assert v.open(device, MADE_UP.result(refused).encode()) == {"signed_by": device, "request_id": "rq-5",
                                                                "status": "refused", "op": op,
                                                                "error": "bad_authority_set"}

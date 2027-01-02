@@ -346,7 +346,7 @@ def test_fixture_m_routes_replay_step_by_step(tmpdb, run):
 
 def test_the_fixtures_replay_every_step():
     """The counts the report gives: I, L and M steps, J cases and K documents."""
-    assert len(FX["I"]["steps"]) == 26 and len(J_CASES) == 36 and len(K_CASES) == 33
+    assert len(FX["I"]["steps"]) == 33 and len(J_CASES) == 40 and len(K_CASES) == 33
     assert (len(L_RUNS), sum(len(r["steps"]) for r in L_RUNS)) == (8, 54)
     assert (len(M_RUNS), sum(len(r["steps"]) for r in M_RUNS)) == (15, 106)
 

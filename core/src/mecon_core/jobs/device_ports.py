@@ -56,7 +56,7 @@ import sqlite3
 from collections.abc import Callable
 
 from ..devices import api as devices_api
-from .dispatch import un_numbered
+from .dispatch import RECORD_OP, un_numbered
 from .ports import BACKEND, Clock
 from .returns import is_boot
 
@@ -183,7 +183,13 @@ class DeviceVerifier:
             return out
         if is_boot(boot) and not unnumbered:
             out["boot"] = boot
-        # The un-numbered op's result is the device's Deployment record: its ``state`` is the record's, not a job's.
+        # An un-numbered op's result is the device's Deployment record: its ``state`` is the record's, not a job's.
+        if unnumbered and status == "ok":
+            record = devices_api.deployment_record(inner)
+            if record is not None:
+                out["deployment"] = record
+            elif env["op"] == RECORD_OP:
+                return None  # a read that gives no record answers nothing
         if isinstance(inner, dict) and not unnumbered:
             out.update({k: inner[k] for k in FROM_RESULT if k in inner})
         if env.get("op") == "device.reboot" and status == "ok" and inner == {}:

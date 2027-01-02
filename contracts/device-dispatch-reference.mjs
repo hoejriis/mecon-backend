@@ -57,6 +57,7 @@ export const newDispositions = () => ({ signed: null, transport_accepted: null, 
 // is signed by the device, names the request id and carries the attempt's own op and no job number.
 export const UNNUMBERED_OPS = CATALOGUE.ops.filter((o) => o.numbered === false).map((o) => o.op);
 export const AUTHORITY_UPDATE = 'deployment.authority_update';
+export const DEPLOYMENT_GET = 'deployment.get';
 export const correlates = (target, result) => {
   const same = typeof result.signed_by === 'string' && result.signed_by === target.device && result.request_id === target.request_id;
   if (target.job_number === null) return same && result.op === target.command?.op && (result.job_number ?? null) === null;
@@ -68,7 +69,7 @@ export const correlates = (target, result) => {
 // state of the wrong kind for the op, an `acked` for a channel message, an outcome or duty hold where they do not belong.
 export function classify(r, command, deliveries = 1) {
   if (!ANSWER_STATUSES.includes(r.status)) return null;
-  if (command.op === AUTHORITY_UPDATE) return classifyAuthorityUpdate(r, deliveries);
+  if (UNNUMBERED_OPS.includes(command.op)) return classifyUnnumbered(r, command.op, deliveries);
   const error = r.error ?? null;
   const extras = r.outcome !== undefined || r.duty_held !== undefined;
   if (error !== null) {
@@ -102,14 +103,27 @@ export function classify(r, command, deliveries = 1) {
   return { kind: cls === 'unknown' ? 'unknown_state' : cls };
 }
 
-// Section 1.1: the answer to a deployment.authority_update. The status decides and the code is only recorded. `ok` is
+// Section 1.1: the device's Deployment record as an answer gives it.
+export function wellFormedRecord(d) {
+  if (d === null || typeof d !== 'object') return false;
+  const keys = Object.keys(d).sort().join();
+  if (d.state !== 'provisioned') return ['none', 'corrupt'].includes(d.state) && keys === 'state';
+  const count = (n) => Number.isInteger(n) && n >= 1 && n <= 4294967295;
+  return keys === 'authority_epoch,authority_revision,deployment_id,state' && typeof d.deployment_id === 'string'
+    && /^[0-9a-f]{32}$/.test(d.deployment_id) && count(d.authority_epoch) && count(d.authority_revision);
+}
+
+// Section 1.1: the answer to an un-numbered op. The status decides and the code is only recorded. `ok` is
 // final. `failed` can follow the write, so it proves neither way. A refusal proves nothing ran only when the request was
 // delivered once: a device that applied an earlier delivery refuses the same rotations. A state, a mark, an outcome or a
-// duty hold is not well formed here.
-function classifyAuthorityUpdate(r, deliveries) {
+// duty hold is not well formed here. deployment.get changes nothing, so its refusal and its failure prove nothing ran
+// however often it was delivered, and its ok must carry the record.
+function classifyUnnumbered(r, op, deliveries) {
   if (r.state !== undefined || r.mark !== undefined || r.outcome !== undefined || r.duty_held !== undefined) return null;
-  if (r.status === 'ok') return (r.error ?? null) === null ? { kind: 'final_success' } : null;
+  if (r.deployment !== undefined && (r.status !== 'ok' || !wellFormedRecord(r.deployment))) return null;
+  if (r.status === 'ok') return (r.error ?? null) === null && (op !== DEPLOYMENT_GET || r.deployment !== undefined) ? { kind: 'final_success' } : null;
   if (r.status === 'busy') return { kind: 'busy' };
+  if (op === DEPLOYMENT_GET) return { kind: 'nothing_ran' };
   if (r.status === 'failed') return { kind: 'unknown_state' };
   return { kind: deliveries > 1 ? 'unknown_state' : 'nothing_ran' };
 }

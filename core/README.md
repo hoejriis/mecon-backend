@@ -1348,8 +1348,18 @@ handed.
   as the attempt's bytes under the request id it chose, with no job number, never through the `Signer`, and hands the
   same bytes over on each re-delivery, over a `direct` or `reader_bridge` route only. Its answer correlates by request id
   and op, and the same answer twice is recorded once. A `failed` answer, or a refusal after more than one delivery, ends
-  the job `unknown`: the device may have applied the set. The core does not record a device's authority epoch or key: the
-  caller gives them. The schema (jobs step 5) lets an attempt's and a request's job number be NULL for this op alone.
+  the job `unknown`: the device may have applied the set. `deployment.get`, the plain read of the device's Deployment
+  record, is made the same way; it changes nothing, so a failed or refused one ended with nothing run. The schema (jobs
+  steps 5 and 10) lets an attempt's and a request's job number be NULL for these two ops alone.
+- **What starts them.** With `[deployment] deliver_updates = true` the broker worker looks at every active enrolled
+  device each 30 seconds and makes at most five jobs a round, for devices their hold or a broker
+  can reach now (`jobs/authority_delivery.py`). It reads a device whose record it does not hold, or whose last such job ended after the
+  record was taken, so a read settles an `unknown` update; and it sends the held set to a device whose record is behind
+  it. A device with no record of its own, one of another Deployment and one that needs the cable are named in the log and
+  read again a day later. A job that did not help is repeated after an hour, then after twice as long, at most a day.
+  Only the set `[signer] authority_revision` names is delivered: after `deployment` commands that issue a new one,
+  restart the core with the new revision. The record is the devices module's (`devices_authority`, its step 9), written
+  from an enrolment's read-back and from the answers.
 - **The catalogue.** The device dispatch catalogue's ops and argument schemas are carried in
   `mecon_core/jobs/catalogue.py`, since the image has no `contracts/` tree; a test fails when it differs from the
   contract's file.
@@ -1583,6 +1593,7 @@ over) are not built here.
 [deployment]                  # optional; needs [signer]
 root_key_file = "/run/secrets/root_key"   # the root's Ed25519 seed; mode 600, owned by the core's user, not a link
 deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
+deliver_updates = false       # true: read what each device holds, and send the held set to every device behind it
 ```
 
 - **Creating a Deployment.** `mecon-core deployment create ROOT_KEY_FILE RECOVERY_FILE` draws a genesis key and a
@@ -1628,9 +1639,8 @@ deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
   firmware id, `dak`, `authority_epoch`, `authority_set`, `authority_set_sig` as held, and the broker part) for a
   first provisioning by cable. `federation.api.authority_update_request` builds the plain
   `deployment.authority_update` request that brings an enrolled device to the held set: no wrapper, no manager
-  signature, no job id. Nothing in the core composes `Enrolments` from its config yet, and the job store cannot
-  deliver this request yet: the dispatch catalogue has no such operation, and every job gets a job number that the
-  device's answer to an unsigned request does not carry.
+  signature, no job id. The broker worker delivers it as a job when `deliver_updates` is on (needs `[broker]`; see "What
+  starts them" under the job store). It is off by default: the first start with it on reads every device that is online.
 - **The sealed root.** `mecon-core backup` adds the root sealed to the recovery key (`mecon-jr-root-seal-v1`). The
   recipient is the X25519 form of the genesis key: the Montgomery u of its Ed25519 public key by the birational map
   of RFC 7748, computed with integers (a key that is not a curve point is refused). Its private side is the clamped

@@ -387,6 +387,31 @@ CATALOGUE: dict = json.loads(r"""
       "description": "Delivers the Deployment's authority set, with any root rotation statements before it, to a device that already holds a Deployment record. The request is signed by the Deployment authority key itself (the set, and each statement, carry that signature), so it has no job number and no manager signature, and only the Backend may request it. It is delivered over a direct or a reader_bridge route, never lora_relay. The device's answer names the request id and this op, and carries no job number. The same answer applied twice is recorded once. The Backend refuses with device_needs_cable (the device is more than 8 epochs behind, ahead of the Deployment, or holds another key) and foreign_deployment (another Deployment) before anything is sent; the device refuses with its own codes, of which device_refusals lists the known ones."
     },
     {
+      "op": "deployment.get",
+      "roles": [
+        "companion",
+        "repeater"
+      ],
+      "changes_state": false,
+      "internal": true,
+      "relay": false,
+      "numbered": false,
+      "signed": false,
+      "routes": [
+        "direct",
+        "reader_bridge"
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "cancellable_states": [],
+      "status_read": null,
+      "description": "Reads the device's Deployment record: its state and, when it is provisioned, the Deployment, the authority epoch and the authority revision it holds. An open read of the device, so the request is plain: no job number and no manager signature, which a device behind the manager's authority revision would refuse. Only the Backend requests it. The answer names the request id and this op, carries no job number and gives the record as `deployment`. It settles what a deployment.authority_update with an unknown outcome did."
+    },
+    {
       "op": "rf.request",
       "roles": [
         "companion"

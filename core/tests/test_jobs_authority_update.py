@@ -21,6 +21,8 @@ from mecon_core.db import connect, transaction
 from mecon_core.federation import api as F
 from mecon_core.jobs import api as jobs_api
 from mecon_core.jobs import dispatch
+from mecon_core.jobs.routes import RouteTx
+from mecon_core.jobs.store import _asked_again
 from test_federation_rotation import Rig as FedRig
 from test_federation_rotation import chain_of
 
@@ -384,6 +386,28 @@ def test_a_busy_answer_leaves_it_standing_and_a_later_answer_ends_it(rig, code):
     assert rig.answer().response == {"outcome": "applied"} and rig.view()["state"] == "succeeded"
 
 
+@pytest.mark.parametrize("code", [None, "rate-limited", "marks", "no-memory"])
+def test_every_busy_is_asked_again_over_the_routes_and_by_the_worker_whatever_its_code(rrig, code):
+    """The deliverer in service re-sends nothing unanswered (``WORKER_SETTINGS``) and delivers over routes: a ``busy``
+    with a code is a plain one there too."""
+    rrig.store = jobs_api.JobStore(rrig.conn, clock=rrig.clock, authority=rrig.authority, signer=rrig.signer,
+                                   reach=rrig.reach, settings=jobs_api.WORKER_SETTINGS)
+    rrig.make()
+    first = rrig.deliver().deliveries[0]["bytes"]
+    assert rrig.answer(status="busy", error=code).response == {"outcome": "applied"}
+    rrig.clock.t += 61
+    again = rrig.deliver()
+    assert again.response["outcome"] == "redelivered" and again.deliveries[0]["bytes"] == first
+    assert rrig.answer().response == {"outcome": "applied"} and rrig.view()["state"] == "succeeded"
+
+
+def test_a_busy_with_a_code_to_a_numbered_job_is_not_a_plain_one():
+    said = {"dispositions": {"device_answered": {"status": "busy", "error": "job-open"}}}
+    for number, plain in ((4, False), (None, True)):
+        a = {**said, "ended": None, "job_number": number}
+        assert (_asked_again(a), RouteTx.closed(a)) == (plain, not plain)
+
+
 def test_an_answer_to_a_numbered_job_still_needs_its_job_number(rig):
     rig.store.create(jobs_api.BACKEND, {"device": DEV, "command": {"op": "device.reboot", "args": {}}})
     rig.store.claim("w1", "job_1")
@@ -482,7 +506,7 @@ def test_over_routes_the_answer_correlates_by_op_and_the_duplicate_is_recorded_o
 
 # ---- migration step 5 -------------------------------------------------------------------------------------------------
 
-def fresh(tmp_path, upto: int | None = None):
+def fresh(tmp_path, upto: int = 5):
     path = str(tmp_path / "m.sqlite3")
     c = connect(path)
     M.ensure_framework(c)
@@ -568,12 +592,12 @@ def test_step_5_down_restores_step_4_and_up_again_keeps_every_row(tmp_path):
 
 
 def test_a_database_at_step_4_takes_step_5_and_the_head(tmp_path):
-    assert len(jobs_api.MODULE.steps) == 9
+    assert len(jobs_api.MODULE.steps) == 10
     path, c = fresh(tmp_path, upto=4)
     with transaction(c):
         c.execute(JOB, (1, REB))
         c.execute(ATT, (1, 1, 1, 9))
-    assert M.up(c, jobs_api.MODULE) == [5, 6, 7, 8, 9]
+    assert M.up(c, jobs_api.MODULE) == [5, 6, 7, 8, 9, 10]
     assert c.execute("SELECT job_number FROM jobs_attempts").fetchall() == [(9,)]
     c.close()
 
@@ -602,11 +626,11 @@ def test_a_populated_database_keeps_every_row_and_key_through_step_5_down_and_up
     before = snapshot(r.conn)
     for t in ("jobs_jobs", "jobs_attempts", "jobs_requests", "jobs_deliveries"):
         assert before[t], t
-    assert M.down(r.conn, jobs_api.MODULE, 4) == [9, 8, 7, 6, 5]
+    assert M.down(r.conn, jobs_api.MODULE, 4) == [10, 9, 8, 7, 6, 5]
     later = ("jobs_handovers", "jobs_relays", "jobs_reboots", "jobs_hellos")  # the tables of steps 7 to 9
     assert snapshot(r.conn) == {t: rows for t, rows in before.items() if t not in later}
     assert r.conn.execute("PRAGMA foreign_key_check").fetchall() == []
-    assert M.up(r.conn, jobs_api.MODULE) == [5, 6, 7, 8, 9]
+    assert M.up(r.conn, jobs_api.MODULE) == [5, 6, 7, 8, 9, 10]
     assert snapshot(r.conn) == {**before, **{t: [] for t in later}}
     assert r.conn.execute("PRAGMA foreign_key_check").fetchall() == []
     assert r.conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
@@ -644,4 +668,51 @@ def test_step_5_changes_only_the_two_table_texts_and_adds_its_two_triggers(tmp_p
         if n in ("jobs_attempts", "jobs_requests"):  # the rename stores the table's name quoted; nothing else differs
             row = row[:3] + (row[3].replace(f'CREATE TABLE "{n}" (', f"CREATE TABLE {n} (", 1),)
         assert row == at4[n], n
+    c.close()
+
+
+# ---- migration step 10 -----------------------------------------------------------------------------------------------
+
+GET = json.dumps({"op": "deployment.get", "args": {}})
+
+
+def test_step_10_is_the_head_and_lets_the_read_of_the_record_have_no_number_too(tmp_path):
+    assert len(jobs_api.MODULE.steps) == 10
+    path, c = fresh(tmp_path, upto=9)
+    with transaction(c):
+        c.execute(JOB, (1, GET))
+    with pytest.raises(sqlite3.IntegrityError, match="jobs_job_number_and_op"):  # step 9 does not know the op
+        with transaction(c):
+            c.execute(ATT, (1, 1, 1, None))
+    assert M.up(c, jobs_api.MODULE) == [10]
+    with transaction(c):
+        c.execute(JOB, (2, UPD))
+        c.execute(JOB, (3, REB))
+        c.execute(ATT, (1, 1, 1, None))
+        c.execute(ATT, (2, 2, 2, None))
+        c.execute(ATT, (3, 3, 3, 1))
+        c.execute(REQ, (11, GET, None))
+        c.execute(REQ, (12, UPD, None))
+    for sql, args in ((ATT, (4, 1, 4, 5)), (ATT, (5, 3, 5, None)), (REQ, (13, GET, 5)), (REQ, (14, REB, None))):
+        with pytest.raises(sqlite3.IntegrityError, match="jobs_job_number_and_op"):
+            with transaction(c):
+                c.execute(sql, args)
+    c.close()
+
+
+def test_step_10_goes_down_to_the_triggers_of_step_9_but_not_while_a_read_is_open(tmp_path):
+    path, c = fresh(tmp_path, upto=9)
+    at9 = schema_rows(c)
+    assert M.up(c, jobs_api.MODULE) == [10]
+    with transaction(c):
+        c.execute(JOB, (1, GET))
+        c.execute(ATT, (1, 1, 1, None))
+    with pytest.raises(sqlite3.IntegrityError):
+        M.down(c, jobs_api.MODULE, 9)
+    assert M.current(c, "jobs") == 10
+    with transaction(c):
+        c.execute("DELETE FROM jobs_attempts")
+        c.execute("DELETE FROM jobs_jobs")
+    assert M.down(c, jobs_api.MODULE, 9) == [10]
+    assert schema_rows(c) == at9
     c.close()

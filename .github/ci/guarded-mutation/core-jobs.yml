@@ -83,10 +83,10 @@ guarded:
     ids: [dm-k*]
     reason: "secret handling and destructive: a write-only value is removed from every stored copy when its job closes or its preview ends, an open job keeps it for delivery, a plain argument and the first answer stay"
   - group: authority-update-outcome
-    ids: [au3, au4, au14, au22, au24-au28]
+    ids: [au3, au4, au14, au22, au24-au28, au31-au33, au35, au38, au42, au46]
     reason: "irreversible device operations: an answer that proves nothing is never read as nothing ran, and one of another op, request or device is not applied"
   - group: authority-update-authority
-    ids: [au1, au2, au5, au7, au12, au13, au15, au16, au19, au20]
+    ids: [au1, au2, au5, au7, au12, au13, au15, au16, au19, au20, au34, au36, au37, au44]
     reason: "authority and signature: only the Backend makes the op, for a device it may act on, with the signed bytes unchanged and never relayed; the schema lets no other op go unnumbered"
   - group: dl-lifecycle-order
     ids: [dl-r1, dl-r2, dl-a1, dl-a2]
@@ -172,5 +172,5 @@ unsure:
     reason: "token touched on accept; last-use bookkeeping"
 not_guarded:
   - group: authority-update-detail
-    ids: [au6, au8-au11, au18, au21, au23]
-    reason: "shape and counting: a number the op does not need, one record per answer, the window of 8 statements the device enforces too, no status read, a busy that ends the job early"
+    ids: [au6, au8-au11, au18, au21, au23, au29, au30, au39, au40, au43, au45, au47-au52]
+    reason: "shape and counting: a number the op does not need, one record per answer, the window of 8 statements the device enforces too, no status read, a busy that ends the job early; when a job is repeated, how many a round makes and what the record misses, where the device refuses or ignores a set it does not need"

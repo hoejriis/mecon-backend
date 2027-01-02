@@ -147,6 +147,8 @@ write(LDIR, 'I-message-status-read', lifecycle('I', 'A message is not a job: its
 const DDIR = 'device-dispatch/v1';
 const dispatchStep = (step, t, o = {}) => ({ step, t, ...o });
 const authUpdate = { op: 'deployment.authority_update', args: { authority_set: '{"v":1,"deployment_id":"0123456789abcdef0123456789abcdef","authority_epoch":1,"authority_revision":2,"issued_at":1760000000,"members":[],"revoked":[]}', authority_set_sig: `${'A'.repeat(86)}==` } };
+const depGet = { op: 'deployment.get', args: {} };
+const record = (epoch, revision) => ({ state: 'provisioned', deployment_id: '0123456789abcdef0123456789abcdef', authority_epoch: epoch, authority_revision: revision });
 const ures = (request_id, op, o = {}) => ({ signed_by: 'dev_1', request_id, op, status: 'ok', ...o });
 const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', request_id, job_number, status: 'ok', state, ...o });
 {
@@ -158,6 +160,7 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
       { request_id: 'rq-3', device: 'dev_1', role: 'companion', job_number: 3, command: put() },
       { request_id: 'rq-4', device: 'dev_1', role: 'companion', job_number: 4, command: pkt },
       { request_id: 'rq-5', device: 'dev_1', role: 'companion', job_number: null, command: authUpdate },
+      { request_id: 'rq-6', device: 'dev_1', role: 'companion', job_number: null, command: depGet },
     ],
   };
   const steps = [
@@ -181,6 +184,14 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
     dispatchStep('result', 24, { result: ures('rq-5', 'deployment.authority_update') }),
     dispatchStep('result', 25, { result: ures('rq-5', 'deployment.authority_update') }),
     dispatchStep('result', 26, { result: ures('rq-5', 'deployment.authority_update', { status: 'refused', error: 'bad_authority_set' }) }),
+    // The read of the device's record: an ok without the record is ignored, a busy leaves the request standing whatever
+    // its code, and the record ends it.
+    dispatchStep('sign', 27, { request_id: 'rq-6' }), dispatchStep('transport_accept', 28, { request_id: 'rq-6' }),
+    dispatchStep('result', 29, { ill_formed: true, result: ures('rq-6', 'deployment.get') }),
+    dispatchStep('result', 30, { ill_formed: true, result: ures('rq-6', 'deployment.get', { deployment: { state: 'provisioned' } }) }),
+    dispatchStep('result', 31, { result: ures('rq-6', 'deployment.get', { status: 'busy', error: 'no-memory' }) }),
+    dispatchStep('result', 32, { result: ures('rq-6', 'deployment.get', { deployment: record(1, 2) }) }),
+    dispatchStep('result', 33, { result: ures('rq-6', 'deployment.get', { deployment: record(1, 1) }) }),
   ];
   const got = replayDispatch(s, steps);
   write(LDIR, 'J-abandon-after-busy', lifecycle('J', 'The abandon deadline after a busy: a job whose every delivery was answered busy ends refused; one delivery that may have left without an answer keeps it unknown', [
@@ -223,6 +234,10 @@ write(DDIR, 'I-dispositions', { fixture: 'I', title: 'Dispositions kept distinct
     { note: 'link.reset to a repeater', by: 'caller', role: 'repeater', command: { op: 'link.reset', args: {} } },
     { note: 'deployment.authority_update signed by the Backend, a set and a signature', by: 'backend', role: 'companion', command: authUpdate },
     { note: 'deployment.authority_update with a rotation statement, to a repeater', by: 'backend', role: 'repeater', command: { op: 'deployment.authority_update', args: { ...authUpdate.args, rotations: [{ rotation: '{"v":1}', sig: `${'B'.repeat(86)}==` }] } } },
+    { note: 'deployment.get by the Backend', by: 'backend', role: 'companion', command: depGet },
+    { note: 'deployment.get to a repeater', by: 'backend', role: 'repeater', command: depGet },
+    { note: 'deployment.get requested by a caller', by: 'caller', role: 'companion', command: depGet },
+    { note: 'deployment.get with an argument', by: 'backend', role: 'companion', command: { op: 'deployment.get', args: { full: true } } },
     { note: 'deployment.authority_update requested by a caller', by: 'caller', role: 'companion', command: authUpdate },
     { note: 'deployment.authority_update with no set signature', by: 'backend', role: 'companion', command: { op: 'deployment.authority_update', args: { authority_set: authUpdate.args.authority_set } } },
     { note: 'deployment.authority_update with a job number', by: 'backend', role: 'companion', command: { op: 'deployment.authority_update', args: { ...authUpdate.args, job_number: 3 } } },

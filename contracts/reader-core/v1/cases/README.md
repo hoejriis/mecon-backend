@@ -33,7 +33,7 @@ The format and the replay rules are the Reader API's, in [`../../../reader-api/v
 
 ## Which Issue a case belongs to
 
-[`../cutover.yaml`](../cutover.yaml) names, for each operation, its session-lookup capability and the Issue that makes the public core serve it. `node reader-core-cutover.mjs` in `contracts/` prints the cases each of those Issues must pass against the running public core. A case belongs to the latest Issue among its operations: `writes-01`, `writes-07` and `writes-12` read the send options, so they pass only after Issue #644, although they test contact writes. A new operation needs an entry there; the contract tests fail without one.
+[`../cutover.yaml`](../cutover.yaml) names, for each operation, its session-lookup capability and the Issue that makes the public core serve it. `node reader-core-cutover.mjs` in `contracts/` prints the cases each of those Issues must pass against the running public core. A case belongs to the latest Issue among its operations: `writes-01`, `writes-07` and `writes-12` read the send options, so they pass only once the core serves those too, although they test contact writes. A new operation needs an entry there; the contract tests fail without one.
 
 ## What the cases cover
 

@@ -33,9 +33,9 @@ MAX_CURSOR = 512
 
 # The statuses each operation declares in openapi.yaml (tests/test_observation_guards.py checks it).
 DECLARED: dict[str, frozenset[int]] = {
-    "listObservers": frozenset({200, 401, 403, 410, 429, 503}),
-    "getObservationSnapshot": frozenset({200, 401, 403, 410, 429, 503}),
-    "streamObservationEvents": frozenset({200, 401, 403, 410, 429, 503}),
+    "listObservers": frozenset({200, 401, 403, 410, 422, 429, 503}),
+    "getObservationSnapshot": frozenset({200, 401, 403, 410, 422, 429, 503}),
+    "streamObservationEvents": frozenset({200, 401, 403, 410, 422, 429, 503}),
 }
 
 
@@ -84,7 +84,7 @@ def limit_param(raw: str | None) -> int:
 
 def cursor_param(raw: str | None) -> str | None:
     """No cursor is None (an empty value counts as none). One longer than the schema allows cannot have been
-    issued, so it is a gone cursor (410), not a validation error: the operations declare no 422."""
+    issued, so it is a gone cursor (410), not a validation error."""
     if raw is None or raw == "":
         return None
     if len(raw) > MAX_CURSOR:
@@ -121,8 +121,7 @@ def observation_routes(authenticate: Callable[[Request, str], Awaitable[Caller]]
                     r.clear_cookie = False  # a bearer has no cookie: nothing is cleared for it
                 return error_response(rid, r)
             except v.Invalid as e:
-                # The operations declare no 422 or 400; a malformed scope or limit is refused with the Reader
-                # API's validation code rather than guessed at.
+                # A malformed scope or limit is refused, never guessed at.
                 return error_response(rid, Refusal(422, "invalid", f"request failed validation at {e.where}"))
             except Exception:  # noqa: BLE001
                 log.exception("unhandled error in %s", op, extra={"operation": op, "request_id": rid})

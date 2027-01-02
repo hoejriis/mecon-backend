@@ -680,7 +680,7 @@
   },
   {
    "id": "observations-10",
-   "title": "A member without the observations grant gets 403 from every operation, though its fleet has observers",
+   "title": "A member without the observations grant gets 403 from every operation, though its fleet has observers, and before a malformed query is judged",
    "world": "two-fleets-observed",
    "steps": [
     {
@@ -728,6 +728,54 @@
       "operation": "streamObservationEvents",
       "query": {
        "scope": "self"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Error",
+      "body": {
+       "/code": "forbidden"
+      }
+     }
+    },
+    {
+     "as": "dora",
+     "request": {
+      "operation": "listObservers",
+      "query": {
+       "scope": "all"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Error",
+      "body": {
+       "/code": "forbidden"
+      }
+     }
+    },
+    {
+     "as": "dora",
+     "request": {
+      "operation": "getObservationSnapshot",
+      "query": {
+       "scope": "all"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Error",
+      "body": {
+       "/code": "forbidden"
+      }
+     }
+    },
+    {
+     "as": "dora",
+     "request": {
+      "operation": "streamObservationEvents",
+      "query": {
+       "scope": "all"
       }
      },
      "expect": {
@@ -1178,6 +1226,446 @@
          "/reception_id",
          "/packet_correlation_id"
         ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "observations-15",
+   "title": "A scope other than self, an absent scope and a limit outside 1 to 500 are 422 invalid, and the highest limit is served",
+   "world": "two-fleets-observed",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listObservers",
+      "query": {
+       "scope": "all"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "getObservationSnapshot",
+      "query": {
+       "scope": "all"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "streamObservationEvents",
+      "query": {
+       "scope": "all"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listObservers",
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "getObservationSnapshot",
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "streamObservationEvents",
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listObservers",
+      "query": {
+       "scope": "self",
+       "limit": 0
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listObservers",
+      "query": {
+       "scope": "self",
+       "limit": 501
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listObservers",
+      "query": {
+       "scope": "self",
+       "limit": "ten"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "getObservationSnapshot",
+      "query": {
+       "scope": "self",
+       "limit": 0
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "getObservationSnapshot",
+      "query": {
+       "scope": "self",
+       "limit": 501
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "getObservationSnapshot",
+      "query": {
+       "scope": "self",
+       "limit": "ten"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listObservers",
+      "query": {
+       "scope": "self",
+       "limit": 500
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ObserverList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/label": "North mast (synthetic)"
+        },
+        "count": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "observations-16",
+   "title": "No role widens the scope: an Instance Admin sees what a member of the same fleet sees, and another fleet's observers and receptions are absent",
+   "world": "two-fleets-observed",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "olga",
+      "user": "olga"
+     }
+    },
+    {
+     "as": "olga",
+     "request": {
+      "operation": "listObservers",
+      "query": {
+       "scope": "self"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ObserverList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/label": "North mast (synthetic)"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/label": "Public buoy (synthetic)"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/label": "South hill (synthetic)"
+        },
+        "count": 0
+       }
+      ]
+     }
+    },
+    {
+     "as": "olga",
+     "request": {
+      "operation": "getObservationSnapshot",
+      "query": {
+       "scope": "self"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Snapshot",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/rssi": -90
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/rssi": -70
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/rssi": -80
+        },
+        "count": 0
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "observations-17",
+   "title": "The observer list in pages of one holds each visible observer once and ends with a null cursor",
+   "world": "two-fleets-observed",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listObservers",
+      "query": {
+       "scope": "self",
+       "limit": 1
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ObserverList"
+     },
+     "capture": {
+      "o1": "/items/0/observer_id",
+      "c1": "/next_cursor"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listObservers",
+      "query": {
+       "scope": "self",
+       "limit": 1,
+       "cursor": "${c1}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ObserverList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {},
+        "at_least": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/observer_id": "${o1}"
+        },
+        "count": 0
+       }
+      ]
+     },
+     "capture": {
+      "o2": "/items/0/observer_id",
+      "c2": "/next_cursor"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listObservers",
+      "query": {
+       "scope": "self",
+       "limit": 1,
+       "cursor": "${c2}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ObserverList",
+      "body": {
+       "/next_cursor": null
+      },
+      "match": [
+       {
+        "at": "/items",
+        "where": {},
+        "at_least": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/observer_id": "${o1}"
+        },
+        "count": 0
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/observer_id": "${o2}"
+        },
+        "count": 0
        }
       ]
      }

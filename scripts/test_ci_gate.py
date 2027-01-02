@@ -821,13 +821,31 @@ class OneJobCore(unittest.TestCase):
             self.assertRegex(self.jobs[job], r"(?m)^    needs: test$", job)
         for shard in ("mutation", "jobs-mutation", "mutation-changed", "jobs-mutation-changed"):  # no `if`: each follows its go job
             self.assertNotRegex(self.jobs[shard], r"(?m)^    if:", shard)
-            self.assertRegex(self.jobs[shard], rf"(?m)^    needs: \[{shard}-go, test\]$", shard)
+            first = "mutation-go, mutation-map" if shard == "mutation" else f"{shard}-go"
+            self.assertRegex(self.jobs[shard], rf"(?m)^    needs: \[{first}, test\]$", shard)
         for job in ("mutation-changed", "jobs-mutation-changed", "mutation-all"):  # each gating job ends with an evaluation
             self.assertIn(f"evaluate --component core --job {job} ", self.jobs[job])
         self.assertEqual(sorted(self.jobs), sorted(["test", "mutation-changed", "jobs-mutation-changed", "mutation",
                                                     "mutation-changed-go", "jobs-mutation-changed-go",
-                                                    "jobs-mutation", "mutation-go", "jobs-mutation-go", "mutation-all",
+                                                    "jobs-mutation", "mutation-go", "mutation-map", "jobs-mutation-go", "mutation-all",
                                                     "mutation-report"]))
+
+    def test_the_shards_cover_the_whole_set(self):
+        for job in ("mutation", "jobs-mutation"):
+            shards = [int(n) for n in re.search(r"(?m)^        shard: \[(.*)\]$", self.jobs[job]).group(1).split(",")]
+            self.assertEqual(shards, list(range(1, len(shards) + 1)), job)
+            self.assertIn(f"MUTATION_SHARD: ${{{{ matrix.shard }}}}/{len(shards)}\n", self.jobs[job], job)
+
+    def test_the_shards_share_one_control_run(self):
+        """Issue #127: mutation-map makes it, on the go job's word and with no `if`; a shard reads its map and makes none."""
+        made, shard = self.jobs["mutation-map"], self.jobs["mutation"]
+        self.assertRegex(made, r"(?m)^    needs: \[mutation-go, test\]$")
+        self.assertNotRegex(made, r"(?m)^    if:")
+        self.assertNotIn("continue-on-error", made)  # a red control run must stop the shards
+        self.assertIn('--save-map "$RUNNER_TEMP/mutation-map/map.json.gz"\n', made)
+        self.assertIn("MUTATION_MAP: ${{ runner.temp }}/mutation-map/map.json.gz", shard)
+        for job, use in ((made, "upload"), (shard, "download")):
+            self.assertRegex(job, rf"actions/{use}-artifact@v3.*\n        with:\n          name: mutation-map\n")
 
     def test_every_step_after_the_scope_step_is_skipped_outside_the_filter(self):
         steps = re.split(r"(?m)^(?=      - )", self.jobs["test"])[1:]

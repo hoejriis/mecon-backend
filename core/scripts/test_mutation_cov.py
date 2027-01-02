@@ -290,6 +290,89 @@ class ClosestFilesFirst(unittest.TestCase):
         self.assertEqual(self.loop([0, 1], env={"MUTATION_ALL_TESTS": "1"})[2], ["everything"] * 2)  # control, mutant
 
 
+class SharedControlRun(unittest.TestCase):
+    """One job makes the control run, the shards read its map (Issue #127)."""
+
+    def tree(self, tmp):
+        root = pathlib.Path(tmp)
+        for f, text in (("src/m.py", "X = 1\n"), ("tests/test_m.py", "def test_a(): pass\n"), ("tests/fixtures/a.json", "{}"),
+                        ("pyproject.toml", "[project]\n"), ("requirements-dev.lock", "a==1\n")):
+            (root / f).parent.mkdir(parents=True, exist_ok=True)
+            (root / f).write_text(text, "utf-8")
+        return root
+
+    def test_a_map_comes_back_as_it_was_saved(self):
+        cmap = mc.CovMap({"m.py": {2: {"t::a", "t::b"}, 10: {"t::b"}}, "only_imported.py": {}})
+        cmap.imported = {"m.py": {1}, "only_imported.py": {3, 4}}
+        with tempfile.TemporaryDirectory() as tmp:
+            mc.save_map(f"{tmp}/new/map.gz", cmap, "k")
+            got = mc.load_map(f"{tmp}/new/map.gz", "k")
+            self.assertEqual((dict(got), got.imported), (dict(cmap), cmap.imported))
+            with self.assertRaises(ValueError):
+                mc.load_map(f"{tmp}/new/map.gz", "other")
+
+    def test_the_key_follows_the_source_the_tests_the_locks_and_the_tests_asked_for(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.tree(tmp)
+            key = mc.tree_key(root, root / "src")
+            (root / "src" / "m.pyc").write_bytes(b"x")
+            (root / "pytest.xml").write_text("<x/>")
+            self.assertEqual(mc.tree_key(root, root / "src"), key)  # neither changes what a control run does
+            self.assertNotEqual(mc.tree_key(root, root / "src", ["tests/test_m.py"]), key)
+            for f in ("src/m.py", "tests/test_m.py", "tests/fixtures/a.json", "pyproject.toml", "requirements-dev.lock"):
+                was = (root / f).read_text("utf-8")
+                (root / f).write_text(was + " ", "utf-8")
+                self.assertNotEqual(mc.tree_key(root, root / "src"), key, f)
+                (root / f).write_text(was, "utf-8")
+            (root / "src" / "new.py").write_text("")
+            self.assertNotEqual(mc.tree_key(root, root / "src"), key)
+
+    def run_main(self, tmp, argv, *, control, env=None):
+        """mutation.main over one mutant of src/m.py. -> (exit code, output, control runs made, tests each mutant ran)"""
+        mutation = core_mutation()
+        root, made, ran, out = self.tree(tmp), [], [], io.StringIO()
+
+        def control_run(*a, **k):
+            made.append(1)
+            return control
+
+        def run_tests(own=None, tests=None):
+            ran.append(tests)
+            return 1, ""
+        mutant = ("m1", "a mutant", "m.py", [("X = 1", "X = 22")])
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("MUTATION_")}
+        with mock.patch.multiple(mutation, ROOT=root, SRC=root / "src", MUTANTS=[mutant], run_tests=run_tests), \
+                mock.patch.object(mutation.mutation_select, "select", lambda todo, *a, **k: todo), \
+                mock.patch.object(mc, "control_run", control_run), \
+                mock.patch.dict(os.environ, {**clean, **(env or {})}, clear=True), redirect_stdout(out):
+            code = mutation.main(argv)
+        return code, out.getvalue(), len(made), ran
+
+    def test_a_shard_reads_the_map_and_makes_no_control_run(self):
+        cmap = mc.CovMap({"m.py": {1: {"tests/test_m.py::test_a"}}})
+        with tempfile.TemporaryDirectory() as tmp:
+            file = f"{tmp}/out/map.gz"
+            code, _, made, ran = self.run_main(tmp, ["--save-map", file], control=(0, "", cmap, None))
+            self.assertEqual((code, made, ran), (0, 1, []))  # the control run alone, no mutant
+            code, out, made, ran = self.run_main(tmp, [], control=None, env={"MUTATION_MAP": file})
+            self.assertEqual((code, made, ran), (0, 0, [["tests/test_m.py::test_a"]]), out)
+
+    def test_a_control_run_that_failed_or_gave_no_map_writes_nothing(self):
+        for control in ((1, "1 failed", None, "the control run failed"), (0, "", None, "no coverage data"),
+                        (124, "FAILED (timeout: x)", None, "timed out")):
+            with tempfile.TemporaryDirectory() as tmp:
+                code, out, _, _ = self.run_main(tmp, ["--save-map", f"{tmp}/map.gz"], control=control)
+                self.assertEqual((code, pathlib.Path(f"{tmp}/map.gz").exists()), (1, False))
+                self.assertIn("control run FAILED", out)
+
+    def test_a_map_that_is_missing_broken_or_of_another_tree_tries_no_mutant(self):
+        for make in (lambda f: None, lambda f: f.write_bytes(b"not gzip"), lambda f: mc.save_map(f, mc.CovMap(), "another tree")):
+            with tempfile.TemporaryDirectory() as tmp:
+                make(pathlib.Path(f"{tmp}/map.gz"))
+                code, out, made, ran = self.run_main(tmp, [], control=(0, "", mc.CovMap(), None), env={"MUTATION_MAP": f"{tmp}/map.gz"})
+                self.assertEqual((code, made, ran), (1, 0, []), out)
+
+
 def _have(mod):
     try:
         __import__(mod)

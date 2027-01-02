@@ -139,3 +139,26 @@ def test_the_seed_leaves_an_online_device_that_answered_a_job(made):
         for p in running:
             p.wait(15)
         log.close()
+
+
+def test_make_builds_every_image_with_the_checkouts_commit(tmp_path):
+    """``make throwaway-up`` hands the build this checkout's commit, a version and the time, and each built service of the
+    compose file passes them on (Issue #604). A stand-in ``docker`` records what it is given and stops the target."""
+    seen = tmp_path / "seen"
+    docker = tmp_path / "docker"
+    docker.write_text(f'#!/bin/sh\necho "$*" > {seen}\nenv | grep ^THROWAWAY_ >> {seen}\nexit 1\n')
+    docker.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("THROWAWAY_", "MAKE"))}
+    assert subprocess.run(["make", "throwaway-up"], cwd=ROOT, capture_output=True,
+                          env={**env, "PATH": f"{tmp_path}:{env['PATH']}"}).returncode != 0
+    command, *given = seen.read_text().splitlines()
+    given = dict(line.split("=", 1) for line in given)
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    assert command.endswith(" build") and given["THROWAWAY_COMMIT"] == head
+    assert given["THROWAWAY_VERSION"] and not given["THROWAWAY_VERSION"].startswith("v")
+    time.strptime(given["THROWAWAY_BUILT_AT"], "%Y-%m-%dT%H:%M:%SZ")
+    compose = (STACK / "compose.yml").read_text()
+    for name, value in (("VERSION", "VERSION:-dev"), ("REVISION", "COMMIT:-unknown"), ("BUILT_AT", "BUILT_AT:-unknown")):
+        assert f'  {name}: "${{THROWAWAY_{value}}}"\n' in compose
+    assert compose.count("dockerfile: ") == 4 and compose.count("args: *build-args}") == 3
+    assert 'args: {RENDER_GIT_COMMIT: "${THROWAWAY_COMMIT:-}"}' in compose

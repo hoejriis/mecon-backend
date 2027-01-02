@@ -11,6 +11,9 @@ a manual run (`workflow_dispatch`) runs every mutant.
 
 ## The form of a file
 
+Each entry of an `mjs` script's `MUTANTS` list starts with `  { id: '…',`, in either kind of quotes. `check` fails on one that
+does not, so no mutant is left out unread.
+
 `version: 1`, then `component`, `path` (the mutation script), `kind` (`python` or `mjs`), and:
 
 - `guarded`: groups every nightly run executes. Each group has a name (`group`), `ids` and a one-line `reason` that starts

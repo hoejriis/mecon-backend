@@ -31,6 +31,27 @@ guarded:
   - group: send-paths
     ids: [path1-path5, snd1-snd4, scp1-scp7, dpf1-dpf5]
     reason: "authority and irreversible: which sender and path the composer offers; a wrong choice sends from the wrong identity"
+  - group: enrolment-write-guard
+    ids: [drv1, drv2, drv12, drv17-drv30, drv51-drv53, drv60, drv61, drv70-drv77, wid1-wid22, wifi1-wifi3]
+    reason: "irreversible device operations: only an enrolment's own requests reach the device, once, in order and while its window is open"
+  - group: device-binding-signature
+    ids: [drv10, drv11, drv14, drv15, drv64, dvb1-dvb14]
+    reason: "signature: the device's signed answer, its key and its nonce are checked before anything is written to it"
+  - group: broker-trust-anchor
+    ids: [drv33, drv36, drv41, drv42, drv45]
+    reason: "security: the CA or fingerprint the device will trust for its broker is checked and written whole"
+  - group: enrolment-secrets
+    ids: [drv3, drv4, drv49, drv91, fwa12-fwa15, wifi12-wifi16, wifi21]
+    reason: "security: the enrolment nonce, its code and the Wi-Fi password are never shown, logged or kept"
+  - group: fleet-writes-once
+    ids: [drv88, fwa1, fwa16-fwa19, fwb7-fwb10, fwb13-fwb17, fwb33, fwb37, fwb39, fwi201-fwi206, fwi221, fwi228, wifi23]
+    reason: "irreversible device operations: a change is sent only after its confirmed, current preview, and never twice"
+  - group: admin-write-auth
+    ids: [fwi218-fwi220, fwi222]
+    reason: "auth: an Admin API write carries the CSRF token and only the contract's own names and tokens"
+  - group: enrolment-regressions
+    ids: [drv94-drv96]
+    reason: "regression of Issue #119: the switch to Wi-Fi as the firmware reads it"
 unsure:
   - group: capability-and-role-gating
     ids: [cap1-cap4, flt1, flt2, set1-set4, fws1, flt3]
@@ -41,3 +62,19 @@ unsure:
   - group: cancel-and-confirm
     ids: [fwr4-fwr6, fwr12, fwr16, cw7, cw8]
     reason: "cancel of a device operation and write confirmation; irreversible device operations at the UI"
+  - group: fleet-gating
+    ids: [fwa2-fwa5, fwa21, fwb1-fwb6, fwi101-fwi104, fwi121, fwi122, fwi207-fwi209, fwi229]
+    reason: "UI gating on ownership, role and capability; the Backend enforces authority again"
+  - group: fleet-outcomes
+    ids: [drv7, drv13, drv16, drv31, drv32, drv83, drv84, fwa9, fwa10, fwa23, fwa25, fwb11, fwb12, fwb18-fwb21, fwi210-fwi212, fwi223, fwi226, fwi230]
+    reason: "an unknown or refused device operation shown as done, or the other way round; nothing is sent by it"
+not_guarded:
+  - group: messaging-refetch
+    ids: [cm1-cm7, er1-er6, lm1-lm21, rf1-rf18]
+    reason: "pacing and retries of reads; no send"
+  - group: enrolment-steps
+    ids: [drv5, drv6, drv8, drv9, drv34, drv35, drv37-drv40, drv43, drv44, drv46-drv48, drv50, drv63, drv65-drv69, drv78-drv82, drv85-drv87, drv89, drv90, drv92, drv93, wifi4-wifi11, wifi17-wifi20, wifi22]
+    reason: "how the setup steps are read, planned and worded; the write guard checks every request again"
+  - group: fleet-views
+    ids: [fwa6-fwa8, fwa11, fwa20, fwa22, fwa24, fwa26, fwb22-fwb32, fwb34-fwb36, fwb38, fwb40, fwb41, fwi105-fwi120, fwi123-fwi131, fwi213-fwi217, fwi224, fwi225, fwi227, fwi231-fwi236]
+    reason: "what the Fleet pages show and read"

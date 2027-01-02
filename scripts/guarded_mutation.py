@@ -81,11 +81,31 @@ def parse(text):
 
 # ---- the mutants of a script ------------------------------------------------------------------------------------
 
+def mjs_ids(text):
+    """The ids of the `const MUTANTS = [ ... ];` list, in order: the first field of each entry, in either kind of quotes.
+    An `id:` inside an edit's text is not one. Every entry opens with a two-space indent and a brace; one that gives no id
+    in this form is an error, so no mutant can drop out of the nightly unseen (331 of the Reader's had, Issue #337)."""
+    block = re.search(r"^const MUTANTS = \[\n(.*?)^\];", text, re.M | re.S)
+    if not block:
+        raise ValueError("no 'const MUTANTS = [' list")
+    ids = []
+    for line in block[1].splitlines():
+        if line.startswith("  {"):
+            m = re.match(r"""  \{ id: (['"])([A-Za-z0-9_-]+)\1,""", line)
+            if not m:
+                raise ValueError(f"an entry that does not start with its id: {line.strip()[:60]!r}")
+            ids.append(m[2])
+    twice = sorted({i for i in ids if ids.count(i) > 1})
+    if twice:
+        raise ValueError(f"an id used twice: {' '.join(twice)}")
+    return ids
+
+
 def mutant_ids(entry):
-    """The ids a script defines, read from the script itself (Python: its MUTANTS list; mjs: its `id:` fields)."""
+    """The ids a script defines, read from the script itself (Python: its MUTANTS list; mjs: see mjs_ids)."""
     path = REPO / entry["path"]
     if entry.get("kind") == "mjs":
-        return re.findall(r"\bid: '([A-Za-z0-9_-]+)'", path.read_text("utf-8"))
+        return mjs_ids(path.read_text("utf-8"))
     name = entry["path"].replace("/", "_").replace(".", "_")
     sys.path.insert(0, str(REPO / "scripts"))
     sys.path.insert(0, str(path.parent))

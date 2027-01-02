@@ -2,7 +2,7 @@
  "fixture": "D",
  "title": "No answer: identical re-delivery, the first read after 900 s of quiet and later reads every 300 s, unknown (never failed) at 3600 s from signing; and a device that lost the job",
  "kind": "lifecycle",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "devices": {

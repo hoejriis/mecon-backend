@@ -235,6 +235,9 @@ level = "info"                # debug, info, warn or error
   [Endpoint discovery](#endpoint-discovery)). It needs `[deployment]` and `[identity]`.
 - The optional `[enrolment]` table turns device enrolment on (see [Enrolment](#enrolment)). It needs `[deployment]` and
   `[identity]`. Without it the enrolment routes answer 404.
+- The optional `[device_jobs]` table (`peer_id`) serves the device-management job operations (see
+  [Delivery over a hold or a broker](#delivery-over-a-hold-or-a-broker)). It needs `[identity]` and `[broker]`. Without
+  it their routes answer 404.
 - The optional `[custody]` table (`kek_dir`) turns identity custody on (see [Identity custody](#identity-custody)). It
   needs `[endpoints]` (the instance key) and `[deployment]`, and `kek_dir` must not be inside `data_dir`.
 
@@ -1302,8 +1305,9 @@ reader-core `createLease` and `listLeaseKeys`). `[leases] signing_key_file` name
 The `jobs` module is the authoritative job store of `contracts/job-lifecycle/v1`: one caller's request that one
 device run one typed command, from its committed acceptance to its outcome. It also holds the device dispatcher of
 `contracts/device-dispatch/v1`: over which route each delivery of a signed request goes, and what the transports, the
-gateways and the device report back. Neither has an HTTP route yet. Of the transports, the `direct` route has the broker
-transport (see [The broker transport](#the-broker-transport)), and, with `[broker]`, the core serves the connector-hold
+gateways and the device report back. With `[device_jobs]` the core serves the device-management job operations over it (see
+[Delivery over a hold or a broker](#delivery-over-a-hold-or-a-broker)). The `direct` route has two transports, the broker
+(see [The broker transport](#the-broker-transport)) and a Connector's hold; with `[broker]`, the core serves the connector-hold
 socket `/gateway/ws` of `contracts/connector-hold/v1` (`jobs.holdsocket`, behind a bridge or connector token; without
 `[broker]` the path is 404): `jobs.api.JobStore` and `jobs.api.Dispatcher` run over one SQLite
 connection, and the rest of the Backend reaches them through four ports,
@@ -1334,7 +1338,8 @@ handed.
 - **In the schema.** Triggers refuse a move outside the transition table, any change to a terminal job's state or
   outcome, a change to an attempt's bytes, request id or job number, a delivery count that goes down, a job number
   that does not increase for its device, a third attempt, and a handover recorded as refused before transmission
-  that is not the attempt's latest or comes after a transport acceptance or a device answer.
+  that is not the attempt's latest, or that a transport accepted or the device answered. A request handed to a second
+  transport after one carried it is refused too.
 - **A request with no job number.** `deployment.authority_update` (the Deployment's authority set and any root rotation
   statements, for a device that holds a record) is one plain request the authority key already signed. Only
   `JobStore.create_backend_job` makes it: no route calls it, and the user-facing create, the dispatcher's create and the
@@ -1406,7 +1411,8 @@ poll_s = 1                    # how often the worker looks for due jobs
   delivery is settled `ineligible`. An attempt whose every handover was refused counts as not yet delivered: a later
   round hands over the identical stored bytes once a broker sees the device online, or the job ends `refused`
   (nothing ran) at its expiry, not `unknown`, and a cancel ends it at once. A handover a transport accepted or a
-  device answered is never settled so (a trigger refuses the record too), a publish lost in flight stays uncertain,
+  device answered is never settled so (a trigger refuses the record too); an
+  earlier handover that went out does not stop a refused repeat from being settled, a publish lost in flight stays uncertain,
   and the transport's guard against publishing a request id twice is never read as "not sent": the bytes went out.
 - **What comes in.** Per device id (a Backend login has no wildcard device level), `resp`, `status` and `ev/+` of the
   devices the `DeviceIds` port names. A live `status` is recorded by `devices.record_presence` (only its `online`
@@ -1443,6 +1449,78 @@ poll_s = 1                    # how often the worker looks for due jobs
   `tests/test_jobs_broker_mosquitto.py` runs one job end to end through a real mosquitto with the contract's ACLs
   (skipped without a `mosquitto` binary; CI installs it). `scripts/mutation-jobs.py` breaks the transport's rules one
   at a time too.
+
+### Delivery over a hold or a broker
+
+The worker sends each request over one transport:
+
+- **The hold, when the device has an armed one** (`/gateway/ws`, after the agent's `iface_relay`), also when the device is
+  on a broker too. While the hold waits for an earlier answer (at most 8 s) the next job waits; it does not turn to the
+  broker.
+- **The broker otherwise.**
+
+A transport that refuses is never followed by the other in the same round. The job is settled as not transmitted, and
+a later round chooses again. That covers a hold that ended before the frame was queued, one whose token no longer holds,
+and a token check that failed. A frame that was queued may have reached the device, so it is not sent again: the job
+ends by the device's answer, by a status read or at the abandon deadline.
+
+- **The token is asked at every send**, not only every 10 s. A request to a revoked token's socket is not sent, and the
+  socket is closed. A revoked or lost device is refused by the store before every delivery.
+- **A repeat stays on its transport.** After a plain `busy` the identical bytes go out again at most every 60 s, only
+  over the transport that first carried them: the broker, or that very hold. Which one is stored
+  (`jobs_handovers`), and the schema refuses a second. When that hold is gone, the repeat waits and the job ends at its
+  abandon deadline. A new job goes where the device is then.
+- **A job ends `unknown` only when a frame may have left and was never answered.** A repeat refused before it was sent is
+  tried again on the next minute. At the abandon deadline a job whose every sent frame was answered `busy` ends `refused`
+  (`nothing_ran`), on the broker as on a hold, also when its hold is gone for good.
+- **A held device is online while it is held.** Each round records it again when a broker status said otherwise, and a
+  start ends the sightings a stopped core left behind.
+
+### Delivery through a gateway
+
+When the device's own link is down, a request the catalogue marks relayable goes through a gateway: an active, online
+Companion of the same fleet that the core can reach itself (`jobs/relay.py`, contracts/device-dispatch/v1 section 7).
+A device whose hold is busy or whose presence is unknown is waited for.
+
+- **What is sent.** The stored signed bytes, unchanged, inside one `rf.request`. The core signs that request for the
+  gateway, with a request id and a job number of the gateway's own, stored with the delivery (`jobs_relays`) before it
+  is sent, once, over the gateway's hold or broker.
+- **The gateway's answer is never the device's.** `ok` sets the transport acceptance. `busy` and a refusal say that
+  nothing was transmitted, so the same bytes may go out again: after the gateway's wait (30 s when it names none), or
+  through another gateway. An answer that says neither leaves the delivery open to its deadline (120 s).
+- **Never sent twice.** Once a gateway took the bytes, or went away before it answered, the job is not sent again by any
+  route.
+- **Not yet:** the device's answer comes back on the gateway's `rf` stream, which this core does not open. A relayed job
+  ends by a status read once the device's own link is back, or `unknown` at the abandon deadline.
+- A cancel or a status read that a busy gateway did not take is not repeated: a later status read is a new one, and a
+  lost cancel is not sent again.
+- `tests/test_jobs_relay.py` runs these rules with a fake gateway, on a broker and on a hold.
+
+`[device_jobs]` serves the job operations a manager uses:
+
+```toml
+[device_jobs]          # needs [identity] and [broker]
+peer_id = "peer-a"     # this peer on the jobs it owns; the same as enrolment.peer_id when both are set
+```
+
+    POST /device-management/previews/create   previewOperation
+    POST /device-management/previews/apply    applyPreview
+    POST /device-management/jobs/read         getJob
+    POST /device-management/jobs/list         listJobs
+    POST /device-management/jobs/cancel       cancelJob
+
+Only `device.reboot` is carried. It is confirmed by the device's return, not by its answer (`jobs/returns.py`):
+
+- The device's signed acknowledgement moves the job to `running` and gives the boot counter it had. The firmware's empty
+  answer to `device.reboot` is that acknowledgement.
+- 15 s later, and then every 30 s, the worker sends the device a new signed `hello` request, over the hold or the broker,
+  whichever reaches it then. An answer signed by that device with a higher boot counter ends the job `succeeded` with its
+  reboot `confirmed`. A lower or equal counter is a reconnect: it is counted and changes nothing.
+- A connector agent's own `iface_hello` is not signed, so it confirms nothing.
+- A device never seen to return leaves the job `unknown` at the abandon deadline (an hour after the request was signed).
+
+With `[enrolment]`, an enrolment's own jobs are read, listed and cancelled here too.
+`tests/test_jobs_hold_delivery.py` runs a reboot from the HTTP request to the device's return over a real socket.
 
 ### The device-request signer
 
@@ -2139,7 +2217,7 @@ A mutant may name its own test files (the enrolment mutants do), and then runs o
   the revocation feed. `tests/test_tokens_cases.py` replays every case of `contracts/access-tokens/v1/cases` against
   the core, with the holds and frames the core does not serve yet emulated by the test.
 - `tests/test_jobs_lifecycle_cases.py` replays every lifecycle fixture of `contracts/job-lifecycle/v1/fixtures`
-  (A to I) step by step against the job store on a SQLite file, comparing each step's response, deliveries, ignored
+  (A to J) step by step against the job store on a SQLite file, comparing each step's response, deliveries, ignored
   count and every job's view exactly and checking each against its schema; a restart closes and reopens the store
   and must leave the persisted state unchanged. Every document of fixture K must fail its schema, and its create
   requests must be refused by the store. Beyond the fixtures it covers expiry (no fixture reaches `expired`), the

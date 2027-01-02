@@ -1,7 +1,7 @@
 """The job lifecycle contract's fixtures (contracts/job-lifecycle/v1/fixtures), read in place and replayed against the
 core's job store on a SQLite file.
 
-Each lifecycle fixture (A to I) starts a fresh store with the fixture's devices and rights behind the ``Authority``
+Each lifecycle fixture (A to J) starts a fresh store with the fixture's devices and rights behind the ``Authority``
 port, a signer whose bytes are ``signed:<request id>``, and a clock at the fixture's ``start`` that only ``advance``
 moves. The adapter maps each step onto the store:
 
@@ -180,7 +180,7 @@ def test_a_lifecycle_fixture_replays_step_by_step(tmp_path, path):
 
 
 def test_every_lifecycle_fixture_is_replayed():
-    assert [p.stem[0] for p in LIFECYCLE] == list("ABCDEFGHI")
+    assert [p.stem[0] for p in LIFECYCLE] == list("ABCDEFGHIJ")
     assert [p.stem[0] for p in INVALID] == ["K"]
 
 

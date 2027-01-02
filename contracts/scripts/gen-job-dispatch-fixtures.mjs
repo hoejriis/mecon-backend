@@ -183,7 +183,14 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
     dispatchStep('result', 26, { result: ures('rq-5', 'deployment.authority_update', { status: 'refused', error: 'bad_authority_set' }) }),
   ];
   const got = replayDispatch(s, steps);
-  write(DDIR, 'I-dispositions', { fixture: 'I', title: 'Dispositions kept distinct: broker acceptance, duty hold, transmission, a native ACK on a direct message and never on a channel message', kind: 'dispatch', contract_version: CONTRACT_VERSION, setup: s, steps: steps.map((st, i) => ({ ...st, expect: got[i] })) });
+  write(LDIR, 'J-abandon-after-busy', lifecycle('J', 'The abandon deadline after a busy: a job whose every delivery was answered busy ends refused; one delivery that may have left without an answer keeps it unknown', [
+  create({ command: put('ctc_1') }), claim('job_1'), deliver('job_1'), refuse('rq-1', 1, 'busy'), advance(3599), advance(1),
+  create({ command: put('ctc_2') }), claim('job_2'), deliver('job_2'), refuse('rq-2', 2, 'busy'), advance(61), claim('job_2'), deliver('job_2'), advance(3539),
+  create({ command: put('ctc_3') }), claim('job_3'), deliver('job_3'), advance(61), claim('job_3'), deliver('job_3'), refuse('rq-3', 3, 'busy'), advance(3539),
+  create({ command: put('ctc_4') }), claim('job_4'), deliver('job_4'), advance(900), claim('job_4'), deliver('job_4'), refuse('rq-5', 4, 'busy'), advance(2700),
+]));
+
+write(DDIR, 'I-dispositions', { fixture: 'I', title: 'Dispositions kept distinct: broker acceptance, duty hold, transmission, a native ACK on a direct message and never on a channel message', kind: 'dispatch', contract_version: CONTRACT_VERSION, setup: s, steps: steps.map((st, i) => ({ ...st, expect: got[i] })) });
 }
 {
   const cases = [
@@ -220,6 +227,9 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
     { note: 'deployment.authority_update with no set signature', by: 'backend', role: 'companion', command: { op: 'deployment.authority_update', args: { authority_set: authUpdate.args.authority_set } } },
     { note: 'deployment.authority_update with a job number', by: 'backend', role: 'companion', command: { op: 'deployment.authority_update', args: { ...authUpdate.args, job_number: 3 } } },
     { note: 'deployment.authority_update with more than 8 rotation statements', by: 'backend', role: 'companion', command: { op: 'deployment.authority_update', args: { ...authUpdate.args, rotations: Array.from({ length: 9 }, () => ({ rotation: '{"v":1}', sig: `${'B'.repeat(86)}==` })) } } },
+    { note: 'rf.request for a gateway, signed by the Backend', by: 'backend', role: 'companion', command: { op: 'rf.request', args: { to: 'ab'.repeat(32), message: '{"synthetic":"signed request"}' } } },
+    { note: 'rf.request asked for by a caller', by: 'caller', role: 'companion', command: { op: 'rf.request', args: { to: 'ab'.repeat(32), message: 'x' } } },
+    { note: 'rf.request with a message over the radio limit of 1024 bytes', by: 'backend', role: 'companion', command: { op: 'rf.request', args: { to: 'ab'.repeat(32), message: 'x'.repeat(1025) } } },
   ];
   const got = replayCommands(cases);
   write(DDIR, 'J-typed-commands', { fixture: 'J', title: 'Typed commands: every catalogue op accepted, and invalid commands refused before anything is signed', kind: 'commands', contract_version: CONTRACT_VERSION, cases: cases.map((c, i) => ({ ...c, expect: got[i] })) });

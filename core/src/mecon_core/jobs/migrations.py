@@ -51,6 +51,26 @@ copies shrink and nothing else:
   job is terminal; every other fixed column of an attempt and a request stays fixed.
 - A job's arguments may shrink only once the job is terminal; a preview's arguments may only shrink; every other fixed
   column of both stays fixed. A preview carries a ``scrubbed`` mark of its own.
+
+Step 7: which transport each delivery of an attempt was handed to (``jobs_handovers``: ``broker``, or one hold). The
+schema holds:
+
+- An attempt's request goes to one transport only: the first that did not refuse it unsent. The row never changes.
+- A repeat can be recorded as refused unsent too (``jobs_untransmitted``), judged by its own delivery's facts: no
+  transport took it and no device answered it. An attempt with no routed delivery keeps step 3's rule.
+
+Step 8: the ``rf.request`` of each delivery through a gateway (``jobs_relays``: the gateway, its own request id and job
+number), and ``relay`` as a transport of ``jobs_handovers``. The schema holds:
+
+- An open ``lora_relay`` delivery has at most one ``rf.request``, to its own gateway, and the row never changes. Its
+  request id is no other request's, and a gateway's job numbers only increase.
+- A delivery whose gateway answered busy or refused may be recorded as refused unsent.
+
+Step 9: a reboot's confirmation by its device's return (``jobs_reboots``: when it was acknowledged and under which boot
+counter; ``jobs_hellos``: each ``hello`` request asked for it). The schema holds:
+
+- The acknowledgement and its counter are written once. A counter after the reboot is higher than the one before.
+- A registered reboot is ``succeeded`` only once its device's return is recorded. A ``hello`` request never changes.
 """
 from __future__ import annotations
 
@@ -725,3 +745,160 @@ END;
 )
 
 STEPS = STEPS + (STEP_5, STEP_6)
+
+
+_UNTRANSMITTED_FIRST = STEP_3.up[STEP_3.up.index("CREATE TRIGGER jobs_untransmitted_before"):
+                               STEP_3.up.index("CREATE TRIGGER jobs_untransmitted_is_fixed")]
+
+STEP_7 = Step(
+    7,
+    up="""
+CREATE TABLE jobs_handovers (
+    attempt_seq INTEGER NOT NULL REFERENCES jobs_attempts (seq),
+    delivery    INTEGER NOT NULL CHECK (delivery >= 1),
+    transport   TEXT    NOT NULL CHECK (transport = 'broker' OR transport GLOB 'hold:?*'),
+    PRIMARY KEY (attempt_seq, delivery)
+) WITHOUT ROWID;
+CREATE TRIGGER jobs_handover_stays_on_its_transport BEFORE INSERT ON jobs_handovers
+WHEN EXISTS (SELECT 1 FROM jobs_handovers h WHERE h.attempt_seq = NEW.attempt_seq AND h.transport IS NOT NEW.transport
+             AND NOT EXISTS (SELECT 1 FROM jobs_untransmitted u
+                             WHERE u.attempt_seq = h.attempt_seq AND u.delivery = h.delivery))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_handover_on_another_transport');
+END;
+CREATE TRIGGER jobs_handover_is_fixed BEFORE UPDATE ON jobs_handovers
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_handover_is_fixed');
+END;
+DROP TRIGGER jobs_untransmitted_before_any_transmission;
+CREATE TRIGGER jobs_untransmitted_before_any_transmission BEFORE INSERT ON jobs_untransmitted
+WHEN NEW.delivery IS NOT (SELECT deliveries FROM jobs_attempts WHERE seq = NEW.attempt_seq)
+  OR EXISTS (SELECT 1 FROM jobs_deliveries d WHERE d.seq = (
+                 SELECT max(x.seq) FROM jobs_deliveries x JOIN jobs_attempts a ON a.request_seq = x.request_seq
+                 WHERE a.seq = NEW.attempt_seq)
+             AND (d.transport_accepted IS NOT NULL OR d.settled IS NOT NULL AND d.settled IS NOT 'ineligible'))
+  OR (NOT EXISTS (SELECT 1 FROM jobs_deliveries x JOIN jobs_attempts a ON a.request_seq = x.request_seq
+                  WHERE a.seq = NEW.attempt_seq)
+      AND ((SELECT answered_at FROM jobs_attempts WHERE seq = NEW.attempt_seq) IS NOT NULL
+           OR json_extract((SELECT dispositions FROM jobs_attempts WHERE seq = NEW.attempt_seq),
+                           '$.transport_accepted') IS NOT NULL))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_untransmitted_after_transmission');
+END;
+""",
+    down="""
+DROP TRIGGER jobs_untransmitted_before_any_transmission;
+""" + _UNTRANSMITTED_FIRST + """
+DROP TRIGGER jobs_handover_is_fixed;
+DROP TRIGGER jobs_handover_stays_on_its_transport;
+DROP TABLE jobs_handovers;
+""",
+)
+
+
+def _handovers(transports: str) -> str:
+    """``jobs_handovers`` made again with another list of transports: SQLite cannot change a CHECK in place."""
+    made = STEP_7.up[:STEP_7.up.index("DROP TRIGGER jobs_untransmitted_before_any_transmission;")]
+    old = "CHECK (transport = 'broker' OR transport GLOB 'hold:?*')"
+    assert made.count(old) == 1
+    return """
+DROP TRIGGER jobs_handover_is_fixed;
+DROP TRIGGER jobs_handover_stays_on_its_transport;
+CREATE TEMP TABLE jobs_handovers_kept AS SELECT * FROM jobs_handovers;
+DROP TABLE jobs_handovers;
+""" + made.replace(old, f"CHECK ({transports})") + """
+INSERT INTO jobs_handovers SELECT * FROM jobs_handovers_kept;
+DROP TABLE jobs_handovers_kept;
+"""
+
+
+_UNTRANSMITTED_STEP_7 = STEP_7.up[STEP_7.up.index("CREATE TRIGGER jobs_untransmitted_before_any_transmission"):]
+_UNTRANSMITTED_STEP_8 = _UNTRANSMITTED_STEP_7.replace(
+    "d.settled IS NOT 'ineligible'", "d.settled NOT IN ('ineligible', 'relay_busy', 'relay_refused')")
+assert _UNTRANSMITTED_STEP_8 != _UNTRANSMITTED_STEP_7
+
+STEP_8 = Step(
+    8,
+    up="""
+CREATE TABLE jobs_relays (
+    delivery_seq INTEGER PRIMARY KEY REFERENCES jobs_deliveries (seq),
+    gateway      TEXT    NOT NULL,
+    request_seq  INTEGER NOT NULL UNIQUE,  -- 'rq-' || request_seq: the rf.request's own id
+    job_number   INTEGER NOT NULL CHECK (job_number BETWEEN 1 AND 4294967294)
+);
+CREATE INDEX jobs_relays_gateway ON jobs_relays (gateway, job_number);
+CREATE TRIGGER jobs_relay_is_of_its_delivery BEFORE INSERT ON jobs_relays
+WHEN NOT EXISTS (SELECT 1 FROM jobs_deliveries d WHERE d.seq = NEW.delivery_seq AND d.kind = 'lora_relay'
+                 AND d.via = NEW.gateway AND d.settled IS NULL AND d.transport_accepted IS NULL)
+  OR EXISTS (SELECT 1 FROM jobs_requests r WHERE r.request_seq = NEW.request_seq)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_relay_is_of_its_delivery');
+END;
+CREATE TRIGGER jobs_relay_numbers_increase BEFORE INSERT ON jobs_relays
+WHEN NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_relays WHERE gateway = NEW.gateway), 0)
+  OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.gateway), 0)
+  OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_controls WHERE device = NEW.gateway), 0)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_not_increasing');
+END;
+CREATE TRIGGER jobs_relay_is_fixed BEFORE UPDATE ON jobs_relays
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_relay_is_fixed');
+END;
+""" + _handovers("transport IN ('broker', 'relay') OR transport GLOB 'hold:?*'") + """
+DROP TRIGGER jobs_untransmitted_before_any_transmission;
+""" + _UNTRANSMITTED_STEP_8,
+    down="""
+DROP TRIGGER jobs_untransmitted_before_any_transmission;
+""" + _UNTRANSMITTED_STEP_7 + _handovers("transport = 'broker' OR transport GLOB 'hold:?*'").replace(
+        "SELECT * FROM jobs_handovers;", "SELECT * FROM jobs_handovers WHERE transport IS NOT 'relay';") + """
+DROP TRIGGER jobs_relay_is_fixed;
+DROP TRIGGER jobs_relay_numbers_increase;
+DROP TRIGGER jobs_relay_is_of_its_delivery;
+DROP INDEX jobs_relays_gateway;
+DROP TABLE jobs_relays;
+""",
+)
+
+STEP_9 = Step(
+    9,
+    up="""
+CREATE TABLE jobs_reboots (
+    job_seq     INTEGER PRIMARY KEY REFERENCES jobs_jobs (seq),
+    acked_at    INTEGER,
+    boot_before INTEGER CHECK (boot_before >= 0),
+    asked_at    INTEGER,
+    no_evidence INTEGER NOT NULL DEFAULT 0 CHECK (no_evidence >= 0),
+    boot_after  INTEGER CHECK (boot_after IS NULL OR (boot_before IS NOT NULL AND boot_after > boot_before)),
+    CHECK (boot_before IS NULL OR acked_at IS NOT NULL)
+);
+CREATE TRIGGER jobs_reboot_baseline_is_fixed BEFORE UPDATE OF job_seq, acked_at, boot_before ON jobs_reboots
+WHEN OLD.acked_at IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_reboot_baseline_is_fixed');
+END;
+CREATE TRIGGER jobs_reboot_succeeds_by_its_return BEFORE UPDATE OF state ON jobs_jobs
+WHEN NEW.state = 'succeeded' AND EXISTS (SELECT 1 FROM jobs_reboots WHERE job_seq = NEW.seq AND boot_after IS NULL)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_reboot_not_returned');
+END;
+CREATE TABLE jobs_hellos (
+    request_seq INTEGER PRIMARY KEY,
+    job_seq     INTEGER NOT NULL REFERENCES jobs_reboots (job_seq),
+    asked_at    INTEGER NOT NULL
+);
+CREATE TRIGGER jobs_hello_is_fixed BEFORE UPDATE ON jobs_hellos
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_hello_is_fixed');
+END;
+""",
+    down="""
+DROP TRIGGER jobs_hello_is_fixed;
+DROP TABLE jobs_hellos;
+DROP TRIGGER jobs_reboot_succeeds_by_its_return;
+DROP TRIGGER jobs_reboot_baseline_is_fixed;
+DROP TABLE jobs_reboots;
+""",
+)
+
+STEPS = STEPS + (STEP_7, STEP_8, STEP_9)

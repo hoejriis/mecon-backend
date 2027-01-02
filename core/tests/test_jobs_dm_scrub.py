@@ -112,7 +112,12 @@ def _refused_authority(w, lane, a, jid):
 
 def _succeeded(w, lane, a, jid):
     lane.ship(jid)
-    lane.answer(1, 1, status="ok", state="confirmed")
+    lane.answer(1, 1, status="ok", state="accepted", boot=4)
+    w.rig.clock.advance(15)
+    assert lane.store.ask_hello(jid).response["outcome"] == "asked"  # a reboot succeeds by the device's return only
+    got = lane.store.device_answer({"signed_by": w.d1, "request_id": "rq-2", "job_number": None, "status": "ok",
+                                    "hello": True, "boot": 5})
+    assert got.response["outcome"] == "returned"
 
 
 def _failed(w, lane, a, jid):
@@ -290,7 +295,12 @@ def test_the_files_of_the_store_the_log_and_a_backup_hold_nothing_of_a_closed_jo
     _, a, jid = made(w)
     lane.ship(jid)
     assert SECRET.encode() in _raw(*files)
-    lane.answer(1, 1, status="ok", state="confirmed")
+    lane.answer(1, 1, status="ok", state="accepted", boot=4)
+    w.rig.clock.advance(15)
+    assert lane.store.ask_hello(jid).response["outcome"] == "asked"  # a reboot succeeds by the device's return only
+    got = lane.store.device_answer({"signed_by": w.d1, "request_id": "rq-2", "job_number": None, "status": "ok",
+                                    "hello": True, "boot": 5})
+    assert got.response["outcome"] == "returned"
     assert state(w, jid) == "succeeded"
     assert SECRET.encode() not in _raw(*files)
     out = B.backup({"core": path}, str(tmp_path / "bk"), busy_timeout_ms=1000)
@@ -476,14 +486,14 @@ def test_step_6_goes_down_and_up_again(tmp_path):
     M.ensure_framework(c)
     M.up(c, jobs_api.MODULE, to=5)
     at5 = texts()
-    assert M.up(c, jobs_api.MODULE) == [6] and scrub.ready(c)
+    assert M.up(c, jobs_api.MODULE, to=6) == [6] and scrub.ready(c)
     at6 = texts()
     assert {n for n in at5 if at6.get(n) != at5[n]} == {
         "jobs_attempt_is_fixed", "jobs_request_is_fixed", "jobs_dm_preview_is_fixed", "jobs_dm_job_is_fixed"}
     assert M.down(c, jobs_api.MODULE, 5) == [6] and "scrubbed" not in {
         r[1] for r in c.execute("PRAGMA table_info(jobs_dm_previews)")}
     assert texts() == at5
-    assert M.up(c, jobs_api.MODULE) == [6] and scrub.ready(c) and texts() == at6
+    assert M.up(c, jobs_api.MODULE, to=6) == [6] and scrub.ready(c) and texts() == at6
     c.close()
 
 

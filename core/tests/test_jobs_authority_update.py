@@ -568,12 +568,12 @@ def test_step_5_down_restores_step_4_and_up_again_keeps_every_row(tmp_path):
 
 
 def test_a_database_at_step_4_takes_step_5_and_the_head(tmp_path):
-    assert len(jobs_api.MODULE.steps) == 6
+    assert len(jobs_api.MODULE.steps) == 9
     path, c = fresh(tmp_path, upto=4)
     with transaction(c):
         c.execute(JOB, (1, REB))
         c.execute(ATT, (1, 1, 1, 9))
-    assert M.up(c, jobs_api.MODULE) == [5, 6]
+    assert M.up(c, jobs_api.MODULE) == [5, 6, 7, 8, 9]
     assert c.execute("SELECT job_number FROM jobs_attempts").fetchall() == [(9,)]
     c.close()
 
@@ -602,11 +602,12 @@ def test_a_populated_database_keeps_every_row_and_key_through_step_5_down_and_up
     before = snapshot(r.conn)
     for t in ("jobs_jobs", "jobs_attempts", "jobs_requests", "jobs_deliveries"):
         assert before[t], t
-    assert M.down(r.conn, jobs_api.MODULE, 4) == [6, 5]
-    assert snapshot(r.conn) == before
+    assert M.down(r.conn, jobs_api.MODULE, 4) == [9, 8, 7, 6, 5]
+    later = ("jobs_handovers", "jobs_relays", "jobs_reboots", "jobs_hellos")  # the tables of steps 7 to 9
+    assert snapshot(r.conn) == {t: rows for t, rows in before.items() if t not in later}
     assert r.conn.execute("PRAGMA foreign_key_check").fetchall() == []
-    assert M.up(r.conn, jobs_api.MODULE) == [5, 6]
-    assert snapshot(r.conn) == before
+    assert M.up(r.conn, jobs_api.MODULE) == [5, 6, 7, 8, 9]
+    assert snapshot(r.conn) == {**before, **{t: [] for t in later}}
     assert r.conn.execute("PRAGMA foreign_key_check").fetchall() == []
     assert r.conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     assert r.conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1

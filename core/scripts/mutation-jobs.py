@@ -22,7 +22,12 @@ it, a preview's expiry to the second and its lifetime, a preview used once, the 
 after a change, the apply raising it), the confirmation, the key's replay (the first answer, a conflict for another
 preview, one caller's own), the order of the apply, a reboot's busy rule, what is cancellable (nothing sent, nothing
 to a revoked device), the audit of a cancel and of an expiry, and the schema's guards under the preview, the apply and
-the job. Those mutants name their own test files (a fifth member), so they do not rerun the whole suite.
+the job. And a job through a gateway (``jobs/relay.py``, contracts/device-dispatch/v1 section 7): the stored bytes in one
+``rf.request`` per delivery, only through an eligible gateway that can be reached, its answer read only from it and never
+as the device's, and nothing sent again that may have been transmitted.
+And a reboot's confirmation (``jobs/returns.py``, ``dm-reboot``): only a signed hello from its own device, asked
+for after the acknowledgement, with a higher boot counter. Those mutants name their own test files (a fifth member), so
+they do not rerun the whole suite.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass. Each edit must match its text exactly once; the file is compared with its backup to prove the edit
@@ -50,7 +55,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
 TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py", "tests/test_jobs_device_ports.py",
          "tests/test_jobs_broker.py", "tests/test_jobs_hold.py", "tests/test_jobs_holdsocket.py",
-         "tests/test_jobs_authority_update.py"]
+         "tests/test_jobs_authority_update.py", "tests/test_jobs_hold_delivery.py", "tests/test_jobs_relay.py",
+         "tests/test_jobs_returns.py"]
 S, D, G = "jobs/store.py", "jobs/dispatch.py", "jobs/migrations.py"
 R, O = "jobs/routes.py", "jobs/origins.py"
 P, V = "jobs/device_ports.py", "devices/store.py"
@@ -70,6 +76,13 @@ VERIFIER_TESTS = ["tests/test_devices_enrolment.py"]
 FED = "federation/authority.py"
 RT = "federation/rotation.py"
 C = "jobs/catalogue.py"
+Y = "jobs/relay.py"
+RF_TESTS = ["tests/test_jobs_relay.py"]
+RF_PORT = ["tests/test_devices_enrolment.py"]
+N = "jobs/returns.py"
+RB_TESTS = ["tests/test_jobs_returns.py"]
+RB_PORT = ["tests/test_devices_enrolment.py"]
+RB_CASES = ["tests/test_devices_enrolment_cases.py"]
 
 sys.path.insert(0, str(ROOT.parent / "scripts"))
 import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
@@ -108,7 +121,7 @@ MUTANTS = [
     ("d3", "re-delivery ignores the 60 s cadence", S,
      [('>= self.cfg.redeliver_s \\\n', '>= 0 \\\n')]),
     ("d4", "a re-delivery signs new bytes", S,
-     [('            held = self.send_attempt(j, cur)\n', '            cur = self.make_attempt(j)\n            held = self.send_attempt(j, cur)\n')]),
+     [('            held = self.send_attempt(j, cur, over)\n', '            cur = self.make_attempt(j)\n            held = self.send_attempt(j, cur, over)\n')]),
     ("d5", "a replay to an attempt delivered twice makes a new attempt", S,
      [('            if a["deliveries"] == 1 and not j.replay_retried:', '            if not j.replay_retried:')]),
     ("d6", "a second replay makes another new attempt", S,
@@ -268,8 +281,8 @@ MUTANTS = [
     ("t11", "the hourly relay budget is ignored", R,
      [('        return used < self.cfg.relay_budget_per_hour', '        return True')]),
     ("t12", "eligibility is checked once per job: a later delivery reuses the first route", R,
-     [('        device = u["device"]\n        if direct_up(self.reach, device):',
-       '        device = u["device"]\n        prev = self.deliveries(u["request_seq"])\n        if prev:\n            return {"kind": prev[0]["kind"], "via": prev[0]["via"]}, prev[0]["reader"], None\n        if direct_up(self.reach, device):')]),
+     [('next round takes it\n        if direct_up(self.reach, device):',
+       'next round takes it\n        prev = self.deliveries(u["request_seq"])\n        if prev:\n            return {"kind": prev[0]["kind"], "via": prev[0]["via"]}, prev[0]["reader"], None\n        if direct_up(self.reach, device):')]),
     ("t13", "a gateway that refused the request is asked again", R,
      [(' and g not in refused:\n                return {"kind": "lora_relay", "via": g}', ':\n                return {"kind": "lora_relay", "via": g}')]),
     ("t14", "a revoked gateway relays", R,
@@ -438,7 +451,7 @@ MUTANTS = [
     ("b10", "a duplicate envelope is applied again", B,
      [('            if key in self.seen:', '            if False:')]),
     ("b11", "the worker delivers to a device no broker can reach (a delivery counted that never leaves)", W,
-     [('            if broker is None:\n                if self.held', '            if False:\n                if self.held')]),
+     [('            if over is None:\n                if self.held', '            if False:\n                if self.held')]),
     ("b12", "acceptance is recorded at publish, before the broker took it", B,
      [('            taken = mid in self.early.get(broker, set())', '            taken = True')]),
     ("b13", "the store re-delivers an unanswered request even when told not to", S,
@@ -450,12 +463,8 @@ MUTANTS = [
      [('            for key in [k for k in self.retained if k[1] == broker]:\n                del self.retained[key]\n', '')]),
     # ---- a handover the transport refused before anything was transmitted ----
     ("h1", "a refusal is settled after a transport accepted the bytes", S,
-     [('        if a["dispositions"]["transport_accepted"] is not None or a["answered_at"] is not None \\\n'
-       '                or d is not None and (d["transport_accepted"] is not None or d["settled"] not in (None, "ineligible")):',
-       '        if a["answered_at"] is not None \\\n'
-       '                or d is not None and d["settled"] not in (None, "ineligible"):'),
-      ("  OR json_extract((SELECT dispositions FROM jobs_attempts WHERE seq = NEW.attempt_seq), '$.transport_accepted')\n"
-       "     IS NOT NULL\n", "", G)]),
+     [('else (d["transport_accepted"] is not None or d["settled"]', 'else (d["settled"]'),
+      ("(d.transport_accepted IS NOT NULL OR d.settled IS NOT NULL AND", "(d.settled IS NOT NULL AND", G)]),
     ("h2", "a refused handover still counts as delivered (a false unknown)", S,
      [('    return a["deliveries"] - a["untransmitted"]', '    return a["deliveries"]')]),
     ("h3", "a publish lost in flight with its broker is settled as refused", B,
@@ -484,7 +493,7 @@ MUTANTS = [
     ("hd5", "a retry sends the bytes it is given, not the ones first sent", H,
      [('                payload = self.sent.d[request_id]\n', '                pass\n')]),
     ("hd6", "a second request goes while one is in flight", H,
-     [('now - hold.inflight[1] < REQ_GAP_S', 'now - hold.inflight[1] < 0')]),
+     [('int(self.clock()) - hold.inflight[1] < REQ_GAP_S', 'int(self.clock()) - hold.inflight[1] < 0')]),
     ("hd7", "a hold closed after a send reports the request as failed", H,
      [('            if hold.inflight is not None:\n                self.count("closed_unanswered")\n',
        '            if hold.inflight is not None:\n                self.count("closed_unanswered")\n'
@@ -501,6 +510,144 @@ MUTANTS = [
      [('        if not hold.armed:\n            return self._refuse("refused: not relaying")\n', '')]),
     ("hd13", "an answer is handed to the store twice", H,
      [('            if key in self.seen:\n                return "duplicate"\n', '')]),
+    # ---- one transport per delivery: the armed hold, else the broker (jobs/worker.py) ----
+    ("hw1", "a device with an armed hold is sent to over the broker", W,
+     [('        if self.hold is not None:\n            held, why = self.hold.route(device)', '        if False:\n            held, why = self.hold.route(device)')]),
+    ("hw2", "a busy hold turns the job to the broker", W,
+     [('            if why != "no_hold":\n                return None, why\n', '')]),
+    ("hw3", "a refusal by the hold is followed by the broker in the same round", W,
+     [('                r = self.hold.send(*args, retry=retry, hold_id=over.rpartition(":")[2])\n',
+       '                r = self.hold.send(*args, retry=retry, hold_id=over.rpartition(":")[2])\n'
+       '                if r["outcome"] == "refused":\n                    r = self.transport.send(*args, retry=retry)\n')]),
+    ("hw4", "a handover the hold never took is left uncertain", W,
+     [(' \\\n    | HOLD_NEVER_SENT', '')]),
+    ("hw5", "a held device a broker calls offline is not recorded online again", W,
+     [('        self.keep_held_online()\n', '')]),
+    ("hw6", "an online written after the hold ended stays", W,
+     [('            if online and broker == HOLD_BROKER and', '            if False and')]),
+    ("hw7", "a start keeps the sightings of a stopped core's holds", W,
+     [('        self.write(lambda c: devices_api.end_sightings(c, HOLD_BROKER, int(clock())))', '        pass')]),
+    ("hw8", "a repeat goes out on the other transport", S,
+     [('            if over is not None and pin != over:', '            if False:')]),
+    ("hw9", "a request is sent on a revoked token's socket", H,
+     [('        if not ok:\n            self.revoke(hold.id)\n            return "no_hold"\n', '')]),
+    ("hw10", "a failed token check lets the request out", H,
+     [('            return "token_unchecked"\n', '            return None\n')]),
+    ("hw11", "the socket gives the hold no token check", K,
+     [('lambda: live(grant.token_id, grant.device_id))', 'None)')]),
+    ("hw12", "bytes the hold sent are settled as never sent", H,
+     [('"bad_bytes", "token_unchecked"))', '"bad_bytes", "token_unchecked", "already_sent"))')]),
+    ("hw13", "a refusal before sending ends the job unknown", S,
+     [('                if self.nothing_left(cur):', '                if False:')]),
+    ("hw14", "a repeat that may have left counts as nothing sent", S,
+     [('        return all(n in unsent or d["settled"] == "device_answered"\n                   for', '        return all(True\n                   for')]),
+    ("hw22", "a job whose hold is gone for good after a busy ends unknown", S,
+     [('        if not _asked_again(a):\n', '        if not a["untransmitted"] or not _asked_again(a):\n')]),
+    ("hw23", "one busy settles two deliveries when they cannot be told apart", S,
+     [('            return _sent(a) == 1 and', '            return')]),
+    ("hw24", "a busy to the status read counts as the attempt's", S,
+     [('(a["seq"],)).fetchone() is None\n', '(-1,)).fetchone() is None\n')]),
+    ("hw15", "a hold of a new start is taken for the one with its number before", W,
+     [('f"hold:{self.store.boot}:{hold_id}"', 'f"hold:0:{hold_id}"')]),
+    ("hw16", "a hold that took the place of the chosen one gets the request", H,
+     [(' or hold_id not in (None, hold.id):', ':')]),
+    ("hw17", "the schema lets a request onto a second transport", G,
+     [('h.attempt_seq = NEW.attempt_seq AND h.transport IS NOT NEW.transport\n', 'h.attempt_seq = NEW.attempt_seq AND 0\n')]),
+    ("hw18", "a refused repeat is not kept as unsent", S,
+     [('else (d["transport_accepted"] is not None or', 'else (a["answered_at"] is not None or d["transport_accepted"] is not None or')]),
+    ("hw19", "the schema lets a sent repeat be recorded as unsent", G,
+     [("AND (d.transport_accepted IS NOT NULL OR d.settled IS NOT NULL AND d.settled IS NOT 'ineligible'))", "AND 0)")]),
+    ("hw20", "a request sent over the broker is not repeated there while a hold is armed", W,
+     [('a.response["outcome"] == "pinned" and self', 'False and self')]),
+    ("hw21", "a request sent before its transport was kept repeats on any", S,
+     [('return ("broker" if row is None else row[0]), unsent', 'return (None if row is None else row[0]), unsent')]),
+    # ---- a job through a gateway (contracts/device-dispatch/v1, section 7) ----
+    ("rf1", "the relayed bytes are not the stored ones", Y,
+     [('"message": u["bytes"]', '"message": u["bytes"] + " "')], RF_TESTS),
+    ("rf2", "the request is addressed to the gateway itself", Y,
+     [('"to": target["node_key"]', '"to": rt.reach.device(gateway)["node_key"]')], RF_TESTS),
+    ("rf3", "a gateway that no link reaches is chosen", R,
+     [("if self.links is not None and gateway not in self.links:", "if False:")], RF_TESTS),
+    ("rf4", "a gateway of any fleet, state or role is offered", R,
+     [("if relay_eligible(self.reach, g, device) and self.relay_free(g)]", "if self.relay_free(g)]"),
+      ("            if relay_eligible(self.reach, g, device) and self.relay_free(g) and g not in refused:",
+       "            if self.relay_free(g) and g not in refused:")], RF_TESTS),
+    ("rf5", "a command that is not relayable is numbered and signed for a gateway", S,
+     [(" or not relayable(j.command[\"op\"]):\n            return []", ":\n            return []"),
+      ('"via": j.via})[0] is None:', '"via": j.via})[0] == 0:')], RF_TESTS),
+    ("rf6", "an open rf.request is settled as never sent when its gateway goes away", R,
+     [('"AND seq NOT IN (SELECT delivery_seq FROM jobs_relays) ORDER BY seq"', '"ORDER BY seq"')], RF_TESTS),
+    ("rf7", "anyone answers a gateway's rf.request", S,
+     [("if not relay.correlates(gateway, int(m.group(1)), number, r):", "if False:")], RF_TESTS),
+    ("rf8", "a failed rf.request counts as not transmitted", Y,
+     [('if status in ("refused",', 'if status in ("failed", "refused",')], RF_TESTS),
+    ("rf9", "an ok without its result counts as taken", Y,
+     [('if r.get("relayed") is True else None', '')], RF_TESTS),
+    ("rf10", "a gateway that took the bytes is asked again", S,
+     [('elif r["outcome"] == "recorded" and answer != "relay_accepted"', 'if r["outcome"] == "recorded"')], RF_TESTS),
+    ("rf11", "a busy gateway ends the attempt's deliveries", S,
+     [('elif r["outcome"] == "recorded" and answer != "relay_accepted"', 'elif False')], RF_TESTS),
+    ("rf12", "the gateway's link taking the frame counts as transmitted", W,
+     [('(h["job"], h["route_delivery"]))', '(h["job"], h["target"]))')], RF_TESTS),
+    ("rf13", "a relay starts while the device's presence is unknown", W,
+     [('frozenset(("no_online_broker", "unknown_device"))', 'frozenset(("no_online_broker", "unknown_device", "presence_unknown"))')],
+     RF_TESTS),
+    ("rf14", "the gateway's mark does not raise its next number", S,
+     [('            self.raise_number(gateway, r["mark"])', '            pass')], RF_TESTS),
+    ("rf15", "a busy gateway without a wait is asked again at once", Y,
+     [("BUSY_S = 30", "BUSY_S = 1"), ("WAIT_MAX_S = 3600", "WAIT_MAX_S = 90000")], RF_TESTS),
+    ("rf16", "an event counts as a gateway's answer", S,
+     [("said = None if is_event else self.gateway_answer(r)", "said = self.gateway_answer(r)")], RF_TESTS),
+    ("rf17", "the schema lets an rf.request change", G,
+     [("CREATE TRIGGER jobs_relay_is_fixed BEFORE UPDATE ON jobs_relays\nBEGIN",
+       "CREATE TRIGGER jobs_relay_is_fixed BEFORE UPDATE ON jobs_relays WHEN 0\nBEGIN")], RF_TESTS),
+    ("rf18", "the schema takes an rf.request for a direct delivery", G,
+     [("AND d.kind = 'lora_relay'\n                 AND d.via = NEW.gateway AND d.settled IS NULL",
+       "AND d.settled IS NULL")], RF_TESTS),
+    ("rf19", "a job state in a gateway's answer is read", P,
+     [('for k in ("wait_s", "mark") if k in inner', 'for k in ("wait_s", "mark", "state") if k in inner')], RF_PORT),
+    ("rf20", "any ok of a gateway says that it took the bytes", P,
+     [('if status == "ok" and all(type(inner.get(k)) is int for k in ("xid", "frames")):', 'if status == "ok":')], RF_PORT),
+    ("rf21", "the device's link coming back in between still relays", R,
+     [("if self.links is not None and (direct_up(self.reach, device) or", "if False and (direct_up(self.reach, device) or")],
+     RF_TESTS),
+    # ---- a reboot is confirmed by the device's return (contracts/device-management/v1, dm-reboot) ----
+    ("rb1", "a reconnect in the same start confirms a reboot", N,
+     [("boot <= row[1]:", "boot < row[1]:")], RB_TESTS),
+    ("rb2", "a result of the device confirms a reboot", S,
+     [('if kind == "final_success" and returns', 'if False and returns')], RB_TESTS),
+    ("rb3", "another device's hello confirms a reboot", N,
+     [('r.get("signed_by") != j.device or ', '')], RB_TESTS),
+    ("rb4", "a hello after the job ended changes it", N,
+     [('j.device or j.state != "running":', 'j.device:')], RB_TESTS),
+    ("rb5", "a revoked device is asked for its hello", N,
+     [("    if not tx.authority_ok(j):", "    if False:")], RB_TESTS),
+    ("rb6", "a halted reboot is asked again once the right returns", N,
+     [("        j.halted = True\n", "")], RB_TESTS),
+    ("rb7", "the hello is asked for before the device can have restarted", N,
+     [("? >= b.acked_at + ? ", "? + ? >= b.acked_at ")], RB_TESTS),
+    ("rb8", "the hello is asked for in every round", N,
+     [("OR ? >= b.asked_at + ?)", "OR ? + ? >= b.asked_at)")], RB_TESTS),
+    ("rb9", "an acknowledgement without a boot counter counts as the first start", N,
+     [("boot if is_boot(boot) else None", "boot if is_boot(boot) else 0")], RB_TESTS),
+    ("rb10", "a later answer moves the baseline", S,
+     [('            if j.state == "dispatched":\n                self.set_state(j, "running")\n                returns',
+       '            if j.state == "dispatched":\n                self.set_state(j, "running")\n            returns')], RB_TESTS),
+    ("rb11", "a hello signed under another counter than it names is opened", P,
+     [(' or inner.get("epoch") != boot:', ':')], RB_PORT),
+    ("rb12", "an empty result acknowledges any operation", P,
+     [('env.get("op") == "device.reboot" and status', 'status')], RB_PORT),
+    ("rb13", "an applied reboot does not wait for the device's return", M,
+     [("            returns.expect(c, job_seq)", "            pass")], RB_CASES),
+    ("rb14", "the schema lets a reboot succeed without a return", G,
+     [("WHEN NEW.state = 'succeeded' AND EXISTS (SELECT 1 FROM jobs_reboots", "WHEN 0 AND EXISTS (SELECT 1 FROM jobs_reboots")],
+     RB_TESTS),
+    ("rb15", "the schema lets the baseline move", G,
+     [("WHEN OLD.acked_at IS NOT NULL\n", "WHEN 0\n")], RB_TESTS),
+    ("rb16", "a returned device keeps its revision", W,
+     [('if r["outcome"] == "returned":', 'if False:')], RB_TESTS),
+    ("rb17", "a confirmed reboot still shows as rebooting", M,
+     [('"succeeded": "confirmed"}', '"succeeded": "rebooting"}')], RB_CASES),
     # ---- the hold socket (contracts/connector-hold/v1, 2 to 7) ----
     ("hs1", "a token in the Authorization header is not looked at", K,
      [('    header = ws.headers.get("authorization")\n    if header is not None:',

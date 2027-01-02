@@ -68,8 +68,8 @@ the number of an enrolment's job (``job-<n>`` of the enrolment's own sequence): 
 and ``cancelJob`` by their id. An enrolment's job is served by the ``Enrolments`` given to the routes.
 
 **The reboot's view.** A reboot job shows its phase: ``requested`` while it waits or is sent, ``rebooting`` once the
-device acknowledged it (and after its final answer: this core reads no hello and no boot counter yet, so it never says
-``confirmed``), ``not_confirmed`` when it ended any other way.
+device acknowledged it, ``confirmed`` once the device is seen to have started again, the one way the job succeeds
+(``returns``: a signed hello with a higher boot counter), and ``not_confirmed`` when it ended any other way.
 """
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ from ..custody import api as custody_api
 from ..devices import api as devices_api
 from ..identity import api as identity_api
 from ..tokens import api as tokens_api
-from . import dm_args, scrub
+from . import dm_args, returns, scrub
 from .catalogue import OPS
 from .device_ports import DeviceAuthority
 from .ports import Clock, wall_clock
@@ -145,7 +145,7 @@ _PREVIEW_ID = re.compile(r"prv-([1-9][0-9]{0,17})")
 _ID = re.compile(r"(?!\.{1,2}\Z)[A-Za-z0-9._-]{1,64}")  # the contract's ``Id``
 _JOB_ID = re.compile(r"job-([1-9][0-9]{0,17})")
 _OPEN = ("accepted", "dispatched", "running")
-_PHASE = {"accepted": "requested", "dispatched": "requested", "running": "rebooting", "succeeded": "rebooting"}
+_PHASE = {"accepted": "requested", "dispatched": "requested", "running": "rebooting", "succeeded": "confirmed"}
 
 
 class Refused(Exception):
@@ -499,6 +499,8 @@ class DeviceJobs:
         LOG.info("%s of %s made as %s with %s", op, device_id, job_id(job_seq), dm_args.public_args(op, json.loads(args)))
         c.execute("INSERT INTO jobs_dm_jobs (job_seq, operation, fleet_id, preview_seq, args) VALUES (?, ?, ?, ?, ?)",
                   (job_seq, op, facts["fleet"], seq, args))
+        if op == "device.reboot":
+            returns.expect(c, job_seq)
         self._use(c, seq)
         scrub.scrub_preview_args(c, seq)  # the job holds its own copy, until it closes
         audit_seq = self._audit(c, now, actor, "reboot_requested", fleet_id=facts["fleet"], device_id=device_id,

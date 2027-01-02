@@ -31,7 +31,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from . import dispatch
+from . import dispatch, relay
 from .catalogue import CATALOGUE, OPS
 from .ports import Reach, Signer
 
@@ -175,8 +175,11 @@ class RouteTx:
 
     def __init__(self, conn: sqlite3.Connection, now: int, reach: Reach, signer: Signer,
                  settings: RouteSettings = ROUTE_DEFAULTS) -> None:
+        """``links``, when a caller sets it, are the gateways whose own link it can reach now: only ``lora_relay`` through
+        one of them is chosen then, and each delivery comes with the ``rf.request`` that carries it (``relay``)."""
         self.c, self.now, self.reach, self.signer, self.cfg = conn, now, reach, signer, settings
         self.out: list[dict] = []
+        self.links: frozenset[str] | None = None
 
     # -- loading -------------------------------------------------------------------------------------------------------
 
@@ -303,13 +306,14 @@ class RouteTx:
 
     def sweep(self) -> None:
         """Section 7.6: a delivery whose deadline passed with no device answer is settled; then an open delivery that
-        no transport took yet is settled ``ineligible`` when its route is no longer eligible: nothing was sent."""
+        no transport took yet is settled ``ineligible`` when its route is no longer eligible: nothing was sent. Not one
+        whose ``rf.request`` was made: its gateway may have transmitted before it went away."""
         for (seq,) in self.c.execute("SELECT seq FROM jobs_deliveries WHERE settled IS NULL AND deadline <= ? "
                                      "ORDER BY seq", (self.now,)).fetchall():
             self.c.execute("UPDATE jobs_deliveries SET settled = 'deadline_passed', settled_at = ? WHERE seq = ?",
                            (self.now, seq))
         rows = self.c.execute("SELECT seq FROM jobs_deliveries WHERE settled IS NULL AND transport_accepted IS NULL "
-                              "ORDER BY seq").fetchall()
+                              "AND seq NOT IN (SELECT delivery_seq FROM jobs_relays) ORDER BY seq").fetchall()
         for (seq,) in rows:
             d = self.delivery(f"dlv_{seq}")
             if not self.still_eligible(d, self.request(d["request_seq"])):
@@ -323,9 +327,16 @@ class RouteTx:
                                "WHERE via = ? AND relay_answer = 'relay_busy'", (gateway,)).fetchone()[0]
         if until is not None and self.now < until:
             return False
+        if self.links is not None and gateway not in self.links:
+            return False
         used = self.c.execute("SELECT count(*) FROM jobs_deliveries WHERE via = ? AND kind = 'lora_relay' AND at > ?",
                               (gateway, self.now - BUDGET_WINDOW_S)).fetchone()[0]
         return used < self.cfg.relay_budget_per_hour
+
+    def relays_for(self, device: str, via: str | None) -> list[str]:
+        """The gateways that may carry a request to the device now, before anyone asks whether their link is up."""
+        return [g for g in ([via] if via is not None else self.reach.gateways(device))
+                if relay_eligible(self.reach, g, device) and self.relay_free(g)]
 
     def refused_by(self, seq: int) -> set[str]:
         return {r[0] for r in self.c.execute("SELECT via FROM jobs_deliveries WHERE request_seq = ? "
@@ -335,6 +346,8 @@ class RouteTx:
         """(route, reader session, refusal): the first eligible route; a refusal only for a named gateway that is
         not eligible. All three None: no route."""
         device = u["device"]
+        if self.links is not None and (direct_up(self.reach, device) or bridge_for(self.reach, device) is not None):
+            return None, None, None  # a nearer route is up again: the caller's next round takes it
         if direct_up(self.reach, device):
             return {"kind": "direct", "via": None}, None, None
         session = bridge_for(self.reach, device)
@@ -381,8 +394,11 @@ class RouteTx:
                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
                        (seq, u["request_seq"], route["kind"], route["via"], reader, self.now,
                         self.now + self.cfg.deadline(route["kind"])))
-        self.out.append({"job": job, "delivery": f"dlv_{seq}", "route": route,
-                         "request_id": f"rq-{u['request_seq']}", "job_number": u["job_number"], "bytes": u["bytes"]})
+        out = {"job": job, "delivery": f"dlv_{seq}", "route": route,
+               "request_id": f"rq-{u['request_seq']}", "job_number": u["job_number"], "bytes": u["bytes"]}
+        if self.links is not None:
+            out["relay"] = relay.ask(self, seq, u, route["via"])
+        self.out.append(out)
         return {"outcome": "sent", "reason": None}
 
     # -- what the transports and the gateways report -------------------------------------------------------------------

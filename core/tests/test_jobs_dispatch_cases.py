@@ -38,7 +38,7 @@ DD = ROOT / "device-dispatch/v1"
 FX = {p.stem[0]: json.loads(p.read_text("utf-8")) for p in sorted((DD / "fixtures").glob("*.json"))}
 ID = "https://example.test/mecon/device-dispatch/v1/"
 CHECKER = jschema.Checker({p.name: json.loads(p.read_text("utf-8")) for p in (DD / "schemas").glob("*.schema.json")})
-VERSION = "1.0.0-draft.4"
+VERSION = "1.0.0-draft.5"
 
 
 def canon(v) -> str:
@@ -346,7 +346,7 @@ def test_fixture_m_routes_replay_step_by_step(tmpdb, run):
 
 def test_the_fixtures_replay_every_step():
     """The counts the report gives: I, L and M steps, J cases and K documents."""
-    assert len(FX["I"]["steps"]) == 26 and len(J_CASES) == 33 and len(K_CASES) == 33
+    assert len(FX["I"]["steps"]) == 26 and len(J_CASES) == 36 and len(K_CASES) == 33
     assert (len(L_RUNS), sum(len(r["steps"]) for r in L_RUNS)) == (8, 54)
     assert (len(M_RUNS), sum(len(r["steps"]) for r in M_RUNS)) == (15, 106)
 

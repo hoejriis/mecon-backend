@@ -161,8 +161,8 @@ const afterResults = (...results) => {
   return { last: got.at(-1), applied: got.slice(1).map((g) => g.applied) };
 };
 
-test('the draft is 1.0.0-draft.4 and the op is unsigned, un-numbered, internal and never relayed', () => {
-  assert.equal(CONTRACT_VERSION, '1.0.0-draft.4');
+test('the draft is 1.0.0-draft.5 and the op is unsigned, un-numbered, internal and never relayed', () => {
+  assert.equal(CONTRACT_VERSION, '1.0.0-draft.5');
   const o = CATALOGUE.ops.find((x) => x.op === UPD);
   assert.deepEqual([o.numbered, o.signed, o.internal, o.relay, o.routes], [false, false, true, false, ['direct', 'reader_bridge']]);
   assert.equal(validateCommand(unnumbered.command, 'companion', 'caller').reason, 'internal_op');

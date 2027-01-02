@@ -305,15 +305,45 @@ def test_the_jobs_ports_read_the_enrolled_id_and_open_answers_with_the_enrolled_
     ok = {"v": 1, "id": "rq-4", "status": "ok", "result": {"state": "applied"}, "op": "device.reboot", "job_id": 7,
           "usig_boot": 3, "usig_seq": 10}
     assert v.open(device, MADE_UP.result(ok).encode()) == {"signed_by": device, "request_id": "rq-4",
-                                                          "job_number": 7, "status": "ok", "state": "applied"}
+                                                          "job_number": 7, "status": "ok", "state": "applied", "boot": 3}
     refused = {"v": 1, "id": "rq-5", "status": "refused", "error": "replay", "result": {"mark": 12},
                "op": "device.reboot", "job_id": 8, "usig_boot": 3, "usig_seq": 11}
     assert v.open(device, MADE_UP.result(refused).encode())["mark"] == 12
+    # a gateway's own answer to an rf.request names no job state: whether it took the bytes, how long to wait, or why not
+    rf = {"v": 1, "id": "rq-6", "op": "rf.request", "job_id": 9, "usig_boot": 3, "usig_seq": 12}
+    said = {"signed_by": device, "request_id": "rq-6", "job_number": 9}
+    for sent, read_as in (
+            ({"status": "ok", "result": {"xid": 0, "frames": 4}}, {"status": "ok", "relayed": True}),
+            ({"status": "ok", "result": {"xid": 0}}, {"status": "ok"}),
+            ({"status": "ok", "result": {"xid": True, "frames": 4}}, {"status": "ok"}),
+            ({"status": "ok", "result": {"state": "applied", "relayed": True}}, {"status": "ok"}),
+            ({"status": "ok"}, {"status": "ok"}),
+            ({"status": "busy", "error": "duty", "result": {"wait_s": 41}},
+             {"status": "busy", "error": "duty", "wait_s": 41}),
+            ({"status": "refused", "error": "replay", "result": {"mark": 12}},
+             {"status": "refused", "error": "replay", "mark": 12})):
+        assert v.open(device, MADE_UP.result({**rf, **sent}).encode()) == {**said, **read_as}, sent
     assert v.open(device, NODE.result(ok).encode()) is None                  # another device's key
     assert v.open(unenrolled, MADE_UP.result(ok).encode()) is None           # no enrolled key
     assert v.open(device, MADE_UP.result(ok).replace('"job_id":7', '"job_id":9')
                   .encode()) is None                                           # a byte changed after signing
     assert v.open(device, MADE_UP.result({**ok, "ev": "logs"}).encode()) is None  # an event is not opened
+    # the firmware answers a reboot with an empty result: its acknowledgement, in the start it signed
+    ack = {**ok, "result": {}}
+    assert v.open(device, MADE_UP.result(ack).encode()) == {"signed_by": device, "request_id": "rq-4", "job_number": 7,
+                                                           "status": "ok", "state": "accepted", "boot": 3}
+    for other in ({**ack, "op": "config.apply"}, {**ack, "result": {"scope": "x"}}, {**ack, "result": None}):
+        assert v.open(device, MADE_UP.result(other).encode()) is None, other
+    # the answer to a hello names no job and says the counter it was signed under
+    hello = {"v": 1, "id": "rq-6", "status": "ok", "result": {"interface": "1.0", "epoch": 4}, "op": "hello",
+             "usig_boot": 4, "usig_seq": 1}
+    assert v.open(device, MADE_UP.result(hello).encode()) == {"signed_by": device, "request_id": "rq-6",
+                                                             "job_number": None, "status": "ok", "hello": True, "boot": 4}
+    assert v.open(device, NODE.result(hello).encode()) is None
+    for bad in ({"result": {"epoch": 5}}, {"result": {}}, {"result": [4]}, {"usig_boot": True, "result": {"epoch": True}},
+                {"usig_boot": "4", "result": {"epoch": "4"}}, {"status": "busy"}, {"job_id": 7}, {"id": "6"},
+                {"op": "status.get"}):
+        assert v.open(device, MADE_UP.result({**hello, **bad}).encode()) is None, bad
     w.conn.execute("UPDATE devices_devices SET lifecycle = 'revoked' WHERE device_id = ?", (device,))
     assert DeviceTopicIds(read).topic_ids() == {}
 

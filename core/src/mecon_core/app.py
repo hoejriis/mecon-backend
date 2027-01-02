@@ -214,6 +214,13 @@ def build_enrolments(core: Core, held: "federation_api.HeldSet | None") -> "devi
         held, deployment_name=cfg.deployment_name, broker=cfg.broker))
 
 
+def build_device_jobs(core: Core, enrolments: "devices_api.Enrolments | None" = None) -> "jobs_api.DeviceJobs | None":
+    """The device-management job operations when ``[device_jobs]`` is configured, else None (their routes answer 404).
+    With enrolment served too, an enrolment's job is read, listed and cancelled beside them."""
+    cfg = core.cfg.device_jobs
+    return None if cfg is None else jobs_api.DeviceJobs(cfg.peer_id, enrolments=enrolments)
+
+
 def build_discovery(core: Core) -> "federation_api.Discovery | None":
     """The endpoint-discovery service when ``[endpoints]`` is configured, else None. Refuses the start
     (``StartRefused``) on a root key file that fails its custody checks, an instance key file that does, or any check of
@@ -302,8 +309,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     ``[broker]`` configures (none without it; with it, a refused start unless ``[signer]`` is configured too).
     ``enrolments`` (the Deployment's record and this peer's id) serves the enrolment routes beside the identity
     routes; it defaults to the one ``[enrolment]`` configures (none without it: the routes answer 404). ``device_jobs`` serves
-    the device-management job operations (preview, apply, read, list and cancel) beside them; nothing configures one
-    yet, and without one the two reads are served alone. ``discovery`` defaults
+    the device-management job operations (preview, apply, read, list and cancel) beside them; it defaults to the one
+    ``[device_jobs]`` configures (none without it: the two reads are served alone). ``discovery`` defaults
     to the one ``[endpoints]`` configures (none without it). With ``[broker_admin]`` configured, a completed enrolment
     has its broker login and role created through the broker administration port (``device_password(device_uid,
     node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``custody`` defaults to the one ``[custody]`` configures (none without it): the export acceptance and the custody status routes.
@@ -318,6 +325,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     authority = build_authority(core)
     if enrolments is None:
         enrolments = build_enrolments(core, authority)
+    if device_jobs is None:
+        device_jobs = build_device_jobs(core, enrolments)
     if discovery is None:
         discovery = build_discovery(core)
     if broker is None:

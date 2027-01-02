@@ -106,6 +106,11 @@ port = 8080
 # broker_fingerprint = "<the broker CA's fingerprint>"   # exactly one of broker_fingerprint and broker_ca
 # broker_ca = "<base64 DER, at most 1920 characters>"
 
+# The device-management job operations (preview, apply, read, list and cancel; core/README.md, "Delivery over a hold or a
+# broker"). Without this table their routes answer 404. Needs [identity] and [broker].
+# [device_jobs]
+# peer_id = "peer-a"                    # this peer on the jobs it owns; the same as enrolment.peer_id when both are set
+
 # Identity custody (core/README.md, "Identity custody"): a delegated Companion identity key kept sealed at rest, and the
 # acceptance of a Companion's export. Needs [endpoints] (the export is sealed to its instance key) and [deployment].
 # kek_dir holds the key-encryption keys (kek-<n>.key, mode 600); it must be outside data_dir and any backup of it.

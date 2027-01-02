@@ -36,7 +36,7 @@ SCRIPTS = {
 # files it lists so that its full job (make, ruff, the guarded check, the mutation selection) runs on them.
 REPRESENTATIVE = "capture"
 REPRESENTATIVE_SHARED = ["Makefile", "ruff.toml", "requirements-ruff.lock", "scripts/mutation_select.py",
-                         "scripts/guarded_mutation.py", ".github/ci/guarded-mutation.yml",
+                         "scripts/guarded_mutation.py",
                          ".github/ci/guarded-mutation-baseline.txt"]
 
 
@@ -144,6 +144,78 @@ class TriggerPaths(unittest.TestCase):
         self.assertIn("contracts", g.components_for(["contracts/raw-capture/v1/fixtures/a.json"], self.paths))
 
 
+class LiveContracts(unittest.TestCase):
+    """Issue #399: contracts.yml lists the live contracts in one place; an archived one is in no path, matrix or check."""
+
+    def setUp(self):
+        with open(os.path.join(WF, "contracts.yml"), encoding="utf-8") as f:
+            self.workflow = f.read()
+
+    def test_the_list_is_the_live_contract_directories(self):
+        block = re.search(r"^  LIVE_CONTRACTS: >-\n((?:    .+\n)+)", self.workflow, re.M)
+        contracts = os.path.join(ROOT, "contracts")
+        self.assertEqual(block.group(1).split(), sorted(
+            d for d in os.listdir(contracts) if d != "archive" and os.path.isdir(os.path.join(contracts, d, "v1"))))
+
+    def test_an_archive_change_starts_no_component(self):
+        paths = g.load_paths(WF)
+        self.assertEqual(g.components_for(["contracts/archive/proxy/v1/contract.json"], paths), set())
+        self.assertIn("contracts", g.components_for(["contracts/broker/v1/profile.json"], paths))
+
+    def test_no_live_check_reads_the_archive(self):
+        # it only asks whether an archived contract exists
+        allowed = {"scripts/lib/contract-dir.mjs"}
+        contracts, seen = os.path.join(ROOT, "contracts"), 0
+        for folder, dirs, files in os.walk(contracts):
+            dirs[:] = [d for d in dirs if d not in ("archive", "node_modules")]
+            for name in files:
+                rel = os.path.relpath(os.path.join(folder, name), contracts)
+                if name.endswith((".mjs", ".py")) or name == "package.json":
+                    seen += 1
+                    with open(os.path.join(folder, name), encoding="utf-8") as f:
+                        code = re.sub(r"\]\([^)]*\)", "", f.read())  # a Markdown link in a README generator is not a read
+                    if rel not in allowed:
+                        self.assertNotRegex(code, r"archive/|'archive'", rel)
+        self.assertGreaterEqual(seen, 60)
+
+
+class Documentation(unittest.TestCase):
+    """Issue #387: a change that touches only Markdown or docs/ starts no workflow. The `contracts` workflow is the one
+    exception, for a document under contracts/: its checks read the READMEs there (Issue #399)."""
+
+    def filters(self):
+        """(workflow file, event) -> path list, for every `paths:` filter of every workflow."""
+        out = {}
+        for name in sorted(os.listdir(WF)):
+            with open(os.path.join(WF, name), encoding="utf-8") as f:
+                text = f.read()
+            found = re.findall(r"^  (pull_request|push):\n(?:    (?!paths:).*\n)*?    paths: \[(.*)\]$", text, re.M)
+            self.assertEqual(len(found), len(re.findall(r"^\s+paths(?:-ignore)?:", text, re.M)), f"{name}: unread filter")
+            for event, body in found:
+                out[name, event] = [p.strip().strip("'") for p in body.split(",")]
+        return out
+
+    def test_documentation_alone_starts_no_workflow(self):
+        filters = self.filters()
+        files = {fname for _w, fname, _j, _a in g.COMPONENTS.values()} | {"core-image.yml", "images.yml"}
+        self.assertLessEqual({(f, "pull_request") for f in files}, set(filters))
+        docs = ["README.md", "docs/X.md", "docs/diagram.svg", "connector/README.md", "core/README.md",
+                "core/src/mecon_core/NOTES.md", "reader/src/ble/README.md", "contracts/README.md",
+                "contracts/broker/v1/README.md"]
+        for key, pats in filters.items():
+            compiled = g.compile_paths(pats)
+            for doc in docs:
+                if key[0] == "contracts.yml" and doc.startswith("contracts/"):
+                    continue
+                self.assertFalse(g.path_matches(doc, compiled), (key, doc))
+
+    def test_a_contract_readme_starts_contracts_and_nothing_else(self):
+        filters = self.filters()
+        started = {key for key, pats in filters.items()
+                   if g.path_matches("contracts/broker/v1/README.md", g.compile_paths(pats))}
+        self.assertEqual(started, {("contracts.yml", "pull_request"), ("contracts.yml", "push")})
+
+
 class Scaffolding(unittest.TestCase):
     """Issue #342: a scaffolding change runs the scaffolding workflow and one representative component, not all."""
 
@@ -156,14 +228,22 @@ class Scaffolding(unittest.TestCase):
             "Makefile", "ruff.toml", "requirements-ruff.lock",
             "scripts/mutation_select.py", "scripts/test_mutation_select.py",
             "scripts/guarded_mutation.py", "scripts/test_guarded_mutation.py",
-            ".github/ci/guarded-mutation.yml", ".github/ci/guarded-mutation-baseline.txt",
+            ".github/ci/guarded-mutation/**", ".github/ci/guarded-mutation-baseline.txt",
             "scripts/ci_main_scope.py", "scripts/test_ci_main_scope.py",
             "scripts/schedule_moved.py", "scripts/test_schedule_moved.py",
             "scripts/ci_push_base.py", "scripts/test_ci_push_base.py",
             "scripts/release_next.py", "scripts/test_release_next.py",
             "core/scripts/mutation_cov.py", "core/scripts/test_mutation_cov.py"]))
         for f in self.shared:
-            self.assertTrue(os.path.isfile(os.path.join(ROOT, f)), f)
+            there = os.path.isdir if f.endswith("/**") else os.path.isfile
+            self.assertTrue(there(os.path.join(ROOT, f.removesuffix("/**"))), f)
+
+    def test_a_guarded_list_starts_scaffolding_and_only_the_representative_adds_its_own(self):
+        lists = [f for f in os.listdir(os.path.join(ROOT, ".github/ci/guarded-mutation")) if f.endswith(".yml")]
+        self.assertGreaterEqual(len(lists), 10)
+        for f in lists:
+            want = {"scaffolding", REPRESENTATIVE} if f == f"{REPRESENTATIVE}.yml" else {"scaffolding"}
+            self.assertEqual(g.components_for([f".github/ci/guarded-mutation/{f}"], self.paths), want, f)
 
     def test_a_ruff_only_change_starts_scaffolding_and_one_component(self):
         self.assertEqual(g.components_for(["ruff.toml"], self.paths), {"scaffolding", REPRESENTATIVE})

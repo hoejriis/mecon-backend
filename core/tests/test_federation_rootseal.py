@@ -190,13 +190,34 @@ def test_a_backup_carries_the_root_sealed_to_the_recovery_key(world):
         assert root_seed not in content and genesis_seed not in content and root_seed.hex().encode() not in content
 
 
-def test_a_backup_without_deployment_carries_no_seal_and_a_bad_root_fails_it(world):
+def test_the_digest_over_the_set_covers_the_sealed_root(world, capsys):
+    out = backed_up(world)
+    named = {line.split("  ")[1]: line.split("  ")[0] for line in open(os.path.join(out, "SHA256SUMS")).read().split("\n")
+             if line}
+    assert set(named) == {"core.sqlite3", "root-seal.json"}
+    assert cli.main(["restore-check", out]) == 0
+    assert json.loads(capsys.readouterr().out)["sealed_root"] is True
+    seal = os.path.join(out, "root-seal.json")
+    other = open(os.path.join(backed_up(world), "root-seal.json"), "rb").read()  # a good seal, of another backup
+    with open(seal, "wb") as f:
+        f.write(other)
+    with open(seal + ".sha256", "w") as f:  # with a digest of its own that matches
+        f.write(f"{hashlib.sha256(other).hexdigest()}  root-seal.json\n")
+    assert cli.main(["restore-check", out]) == 1
+    assert "root-seal.json: sha256 does not match SHA256SUMS" in capsys.readouterr().err
+    os.unlink(seal)
+    assert cli.main(["restore-check", out]) == 1
+    assert "missing ['root-seal.json']" in capsys.readouterr().err
+
+
+def test_a_deployment_without_its_config_section_makes_no_backup_and_a_bad_root_fails_it(world):
     core = Core(dataclasses.replace(world.cfg(), deployment=None)).open()
     try:
-        out = core.backup(str(world.tmp / "plain"))
+        with pytest.raises(BackupFailed, match="root_not_held"):
+            core.backup(str(world.tmp / "plain"))
     finally:
         core.close()
-    assert "root-seal.json" not in os.listdir(out)
+    assert not os.path.exists(world.tmp / "plain")
     os.chmod(world.root_file, 0o644)
     with pytest.raises(BackupFailed, match="deployment.root_key_file"):
         Core(world.cfg()).backup(str(world.tmp / "b2"))

@@ -2,7 +2,7 @@
  "fixture": "B",
  "title": "Idempotent create, a conflicting reuse of the key, and reads scoped to the creator",
  "kind": "lifecycle",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "devices": {

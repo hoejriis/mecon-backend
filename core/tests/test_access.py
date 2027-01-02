@@ -114,7 +114,7 @@ def test_the_reader_rows_allow_the_assignee_and_the_caller_only():
     assert t["events.read"].allow == {"self"} and t["events.read"].resource == "account"
 
 
-READER_ROWS = {"devices.list", "events.read", "events.device_status"}
+READER_ROWS = {"devices.list", "events.read", "events.device_status", "messaging.read", "messaging.mark_read"}
 
 
 # The caller's own token management (contracts/access-tokens/v1), served beside the reader rows.
@@ -123,9 +123,13 @@ TOKEN_ROWS = {"tokens.manage"}
 # the device-management rows this core serves.
 ENROLMENT_ROWS = {"enrolment.create", "enrolment.complete", "enrolment.read", "device.read", "fleet.inventory"}
 FLEET_READ_ROWS = {"fleets.list", "fleet.accounts", "device.read"}
+# A device's removal, revocation, report of loss and move (``jobs.dm``): rows of the profile, served now.
+LIFECYCLE_ROWS = {"device.remove", "device.revoke", "device.report_lost", "device.move"}
+# An offer of a device to an account and its withdrawal (``jobs.dm``) and the list of a device's offers (``devices.reads``).
+OFFER_ROWS = {"device.offer", "device.offer_withdraw", "offers.list"}
 # The device-management operations that make and manage jobs (``jobs.dm``): a change of a device a Fleet Owner previews
-# and applies, and the caller's own jobs. Rows of this core's own, beside the profile's.
-JOB_ROWS = {"device.change", "jobs.read", "jobs.cancel"}
+# and applies, the fleet a device is moved to, and the caller's own jobs. Rows of this core's own, beside the profile's.
+JOB_ROWS = {"device.change", "fleet.move_into", "jobs.read", "jobs.cancel"}
 # Native coverage credentials (Reader API draft 22): the caller's own sources.
 COVERAGE_ROWS = {"coverage_sources.read", "coverage_sources.write"}
 # Endpoint discovery (reader-core draft 18): a grant for the caller's own session. No area: no agent token reaches it.
@@ -133,13 +137,26 @@ CUSTODY_ROWS = {"custody.status"}
 ENDPOINT_ROWS = {"endpoints.grant"}
 # Native push tokens (Reader API draft 28): the caller's own registrations. No area: no agent token reaches it.
 PUSH_NATIVE_ROWS = {"push_native.manage"}
+# Sends (reader-core "Sends"): as an identity the caller's own device carries.
+SEND_ROWS = {"messaging.send", "messaging.send_read"}
+# The Admin API's broker status: the Instance Admin's, and an agent token's with the ``admin`` area.
+BROKER_ROWS = {"brokers.read"}
+# The instance's last log events (admin-api readEvents): the Instance Admin's alone (tests/test_events.py).
+INSTANCE_ROWS = {"instance_events.read"}
 # admin-api public observation sources: the instance's, the Instance Admin's alone. No area: no agent token reaches them.
 SOURCES_ROWS = {"sources.read", "sources.write"}
+# The Deployment's retention (admin-api, settings-scopes): the Instance Admin's alone, by the same check.
+RETENTION_ROWS = {"retention.read", "retention.write"}
+SETTINGS_ROWS = SOURCES_ROWS | RETENTION_ROWS
+# Offline leases: the caller's own session. No area: no agent token reaches them.
+LEASE_ROWS = {"leases.issue", "leases.keys"}
 
 
 def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
     served = (READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | JOB_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS
-              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | SOURCES_ROWS)
+              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | LIFECYCLE_ROWS | OFFER_ROWS | BROKER_ROWS
+              | INSTANCE_ROWS | SETTINGS_ROWS
+              | LEASE_ROWS | SEND_ROWS)
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
         for who in ("alice", "nora", "root"):
@@ -148,6 +165,12 @@ def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailabl
     assert outcome(conn, world["ref"]["alice"], "devices.list", world["dev_a"]) == ("allowed", {"assigned_user"})
     assert outcome(conn, world["ref"]["nora"], "devices.list", world["dev_a"]) == ("forbidden", None)
     assert outcome(conn, world["ref"]["root"], "events.device_status", world["dev_a"]) == ("forbidden", None)
+
+
+def test_an_instance_row_is_the_instance_admins_alone(conn, world):
+    for who in ("alice", "nora", "carol"):
+        assert outcome(conn, world["ref"][who], "brokers.read") == ("forbidden", None), who
+    assert outcome(conn, world["ref"]["root"], "brokers.read") == ("allowed", {"instance_admin"})
 
 
 def test_a_table_with_an_unknown_principal_or_kind_is_refused_at_import():
@@ -321,7 +344,7 @@ def test_an_admin_flag_change_ends_the_session_and_the_next_reads_the_flag_from_
     assert authorize(conn, session(conn, world["sten"], NOW), "events.read", now=NOW).instance_admin is True
 
 
-@pytest.mark.parametrize("cap", sorted(SOURCES_ROWS))
+@pytest.mark.parametrize("cap", sorted(SETTINGS_ROWS))
 def test_an_instance_capability_is_the_instance_admins_alone_whatever_resource_is_named(conn, world, cap):
     for rid in (None, "src_0123456789abcdef", world["dev_a"]):
         assert outcome(conn, world["ref"]["root"], cap, rid) == ("allowed", {"instance_admin"}), rid
@@ -342,10 +365,11 @@ def test_the_instance_admin_flag_is_read_on_the_call_for_an_instance_capability(
 
 
 def test_no_agent_token_area_reaches_an_instance_capability():
-    for cap in SOURCES_ROWS:
+    for cap in SETTINGS_ROWS:
         row = access.CAPABILITIES[cap]
         assert (row.resource, row.allow, row.area) == ("instance", frozenset({"instance_admin"}), None), cap
-    assert access.CAPABILITIES["sources.write"].write and not access.CAPABILITIES["sources.read"].write
+    for name in ("sources", "retention"):
+        assert access.CAPABILITIES[f"{name}.write"].write and not access.CAPABILITIES[f"{name}.read"].write
 
 
 def test_an_owner_demoted_between_two_calls_with_the_same_session(conn, world, monkeypatch):

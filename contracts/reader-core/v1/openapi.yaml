@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.22
+  version: 1.0.0-draft.23
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   license: {name: Apache-2.0, identifier: Apache-2.0}
   description: |
@@ -466,7 +466,7 @@ info:
     contact; the key is the caller and the target, so two users who report the same target have two reports. A refusal
     records nothing. The answer never carries the `note`.
 
-    ## Device assignment offers (draft 21)
+    ## Device assignment offers (draft 22)
 
     `listAssignmentOffers`, `acceptAssignmentOffer` and `declineAssignmentOffer` carry the Reader API's `GET
     /assignment-offers` and `POST /assignment-offers/{offer_id}/accept` and `/decline`. A core that serves them says so in
@@ -491,7 +491,7 @@ info:
     4. 409 `offer_expired`, then `offer_answered` (already accepted or declined), then `offer_withdrawn`.
     5. An accept only: 409 `offer_authority_lost` when the offerer no longer holds `device.assign` on the device.
     6. An accept only: 409 `device_assigned` when another account holds the device.
-    7. An accept only (draft 22): the rules of an assignment again, 409 `user_not_in_fleet` when the offer was made to an
+    7. An accept only (draft 23): the rules of an assignment again, 409 `user_not_in_fleet` when the offer was made to an
        account of the device's fleet and the caller is no longer in it, then `assignment_limit` when the caller already
        holds five devices, then `device_busy` while an update is open on the device.
     8. 200. An accept assigns the device to the caller, with the effect of the offerer's own assignment, and makes the
@@ -516,7 +516,7 @@ tags:
   - {name: writes, description: Contact and channel writes and the device writes they start.}
   - {name: push, description: Web Push subscriptions and preferences.}
   - {name: reports, description: Reports of a message or a contact (draft 19).}
-  - {name: offers, description: Device assignment offers made to the caller (draft 21).}
+  - {name: offers, description: Device assignment offers made to the caller (draft 22).}
   - {name: events, description: The caller's incremental updates.}
   - {name: leases, description: Offline leases and their verification keys.}
   - name: endpoint-discovery
@@ -1554,7 +1554,7 @@ paths:
     post:
       tags: [offers]
       operationId: listAssignmentOffers
-      summary: The device assignment offers made to the caller that are still open (draft 21)
+      summary: The device assignment offers made to the caller that are still open (draft 22)
       description: See "Device assignment offers" above. 403 is `session_ended`. 404 `not_found` when the core does
         not serve offers.
       requestBody:
@@ -1583,7 +1583,7 @@ paths:
     post:
       tags: [offers]
       operationId: acceptAssignmentOffer
-      summary: Accept an offer; the device is assigned to the caller, idempotent by key (draft 21)
+      summary: Accept an offer; the device is assigned to the caller, idempotent by key (draft 22)
       description: |
         See "Device assignment offers" above. 403 is `session_ended`. 404 `not_found` is one answer for an offer to another
         account and one that does not exist. 422 is `malformed_request` for a body that breaks the schema.
@@ -1625,7 +1625,7 @@ paths:
     post:
       tags: [offers]
       operationId: declineAssignmentOffer
-      summary: Decline an offer; nothing is assigned, idempotent by key (draft 21)
+      summary: Decline an offer; nothing is assigned, idempotent by key (draft 22)
       description: |
         See "Device assignment offers" above. The refusals are those of the accept up to `offer_withdrawn`: a decline needs no
         authority of the offerer and does not look at who holds the device.
@@ -3104,7 +3104,23 @@ components:
           description: From the device's own reported capabilities, never inferred from board model.
           additionalProperties: { type: boolean }
         battery_pct: { type: [integer, 'null'], minimum: 0, maximum: 100 }
-        reachability: { type: string, enum: [online, stale, offline, unknown] }
+        reachability:
+          type: string
+          enum: [online, stale, offline, unknown]
+          description: |
+            What the Backend last heard of the device's own connection: `online`; `stale`, it said online and has been
+            silent longer than the Backend trusts; `offline`; `unknown`, no live status was ever received. It is never
+            inferred from anything else.
+        last_seen:
+          oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }]
+          description: '(Reader API draft 30) When the Backend last received a live status of the device, an offline one included; null when it never did. Absent from a Backend that does not report it.'
+        firmware_version:
+          type: [string, 'null']
+          description: '(Reader API draft 30) The version the device last reported, unverified; null when it reported none.'
+        enrolment_state:
+          type: string
+          enum: [enrolled, not_enrolled]
+          description: '(Reader API draft 30) `enrolled` when the device has proved its key to the Deployment; `not_enrolled` for a record made without that.'
         observed_at: { $ref: '#/components/schemas/Timestamp' }
 
     DeviceList:

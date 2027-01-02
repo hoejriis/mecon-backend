@@ -12,7 +12,8 @@
 // native-scope, native-capability, native-order.
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.30';
+// The major version only: the draft number is stated in reader-api/v1/openapi.yaml (info.version) and nowhere else.
+export const CONTRACT_VERSION = 'mecon-reader-api/1';
 /** The operations that change something: they need a valid CSRF token and the Reader's own origin with the cookie. */
 export const NATIVE_WRITE_OPERATIONS = ['createCoverageSource', 'recordCoverageConsent', 'withdrawCoverageConsent', 'rotateCoverageCredential', 'revokeCoverageCredential'];
 export const NATIVE_OPERATIONS = ['listCoverageSources', 'getCoverageSource', ...NATIVE_WRITE_OPERATIONS];

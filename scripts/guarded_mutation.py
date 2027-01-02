@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The guarded mutants: what a nightly mutation run covers (the list is .github/ci/guarded-mutation.yml).
+"""The guarded mutants: what a nightly mutation run covers (the lists are .github/ci/guarded-mutation/<script>.yml, one
+file per mutation script).
 
   guarded_mutation.py ids <script> [--sep S] [--rotate N [--night K]]
                                                the guarded ids of one script, for its nightly step (default separator a
@@ -11,8 +12,8 @@
   guarded_mutation.py summary                  per script: mutants, guarded, unsure, not_guarded, unclassified
   guarded_mutation.py baseline                 rewrites .github/ci/guarded-mutation-baseline.txt with every current mutant id
 
-Standard library only, so a cheap job can run it with no install. The list is read by a small parser for the
-subset of YAML the file uses (block mappings, block lists of mappings, flow lists, double-quoted strings), because
+Standard library only, so a cheap job can run it with no install. The lists are read by a small parser for the
+subset of YAML they use (block mappings, block lists of mappings, flow lists, double-quoted strings), because
 PyYAML is not installed on every runner. `ids` also fails on a token that matches nothing, so a nightly run never
 silently drops a group.
 
@@ -26,7 +27,8 @@ import sys
 import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-LIST = REPO / ".github" / "ci" / "guarded-mutation.yml"
+LISTS = REPO / ".github" / "ci" / "guarded-mutation"  # one <script>.yml per mutation script (Issue #403)
+OLD_LIST = REPO / ".github" / "ci" / "guarded-mutation.yml"  # the one file they replaced
 BASELINE = REPO / ".github" / "ci" / "guarded-mutation-baseline.txt"
 KEYS = ("guarded", "unsure", "not_guarded")
 
@@ -112,10 +114,19 @@ def expand(tokens, ids):
 
 
 def load():
-    data = parse(LIST.read_text("utf-8"))
-    if data.get("version") != "1" or not isinstance(data.get("scripts"), dict):
-        raise ValueError("the list needs 'version: 1' and 'scripts:'")
-    return data["scripts"]
+    """{script: its entry}, the script's name being the file's. The old single file must be gone: a branch that brings it
+    back carries classifications nothing would read."""
+    if OLD_LIST.exists():
+        raise ValueError(f"{OLD_LIST.name} is no longer read: move its entries to {LISTS.name}/<script>.yml and delete it")
+    out = {}
+    for path in sorted(LISTS.glob("*.yml")):
+        entry = parse(path.read_text("utf-8"))
+        if not isinstance(entry, dict) or entry.pop("version", None) != "1":
+            raise ValueError(f"{path.name} needs 'version: 1'")
+        out[path.stem] = entry
+    if not out:
+        raise ValueError(f"no list in {LISTS}")
+    return out
 
 
 def groups_of(entry, key):

@@ -51,11 +51,17 @@ export function validateDeviceDispatch(dir = 'device-dispatch/v1') {
   for (const o of CATALOGUE.ops) {
     if (seenOps.has(o.op)) fail(`catalogue: ${o.op} is listed twice`);
     seenOps.add(o.op);
-    if (!/^[a-z]+\.[a-z]+$/.test(o.op)) fail(`catalogue: ${o.op} is not a valid op name`);
+    if (!/^[a-z]+\.[a-z_]+$/.test(o.op)) fail(`catalogue: ${o.op} is not a valid op name`);
     if (!Array.isArray(o.roles) || !o.roles.length || o.roles.some((r) => !['companion', 'repeater'].includes(r))) fail(`catalogue: ${o.op} roles`);
     if (!Array.isArray(o.cancellable_states) || o.cancellable_states.some((x) => !ALL_STATES.includes(x)) || (o.internal && o.cancellable_states.length)) fail(`catalogue: ${o.op} cancellable_states`);
     if (o.internal ? o.status_read !== null : !CATALOGUE.ops.some((x) => x.op === o.status_read && x.internal && !x.changes_state)) fail(`catalogue: ${o.op} status_read must be null for an internal op, else an internal read op`);
     if (typeof o.changes_state !== 'boolean' || typeof o.internal !== 'boolean' || typeof o.relay !== 'boolean') fail(`catalogue: ${o.op} changes_state, internal and relay must be booleans`);
+    // Section 1.1: an un-numbered op is the Backend's own plain delivery of a request the device takes with no manager signature.
+    if ('numbered' in o || 'signed' in o || 'routes' in o) {
+      if (o.numbered !== false || o.signed !== false || !o.internal || o.relay) fail(`catalogue: ${o.op} is un-numbered and unsigned only as an internal op that is not relayed`);
+      if (!Array.isArray(o.routes) || !o.routes.length || o.routes.some((k) => !['direct', 'reader_bridge'].includes(k)) || new Set(o.routes).size !== o.routes.length) fail(`catalogue: ${o.op} routes must list direct and reader_bridge only`);
+      if (o.changes_state && (!Array.isArray(o.backend_refusals) || !Array.isArray(o.device_refusals) || !o.backend_refusals.length || !o.device_refusals.length)) fail(`catalogue: ${o.op} backend_refusals and device_refusals`);
+    }
     if (o.relay && RADIO_OPS.includes(o.op)) fail(`catalogue: ${o.op} is a radio send of its own, and cannot be relayed`);
     if (o.args?.type !== 'object' || o.args.additionalProperties !== false || !Array.isArray(o.args.required)) fail(`catalogue: ${o.op} args must be a closed object schema with required fields`);
     if (!readme.includes(`\`${o.op}\``)) fail(`README.md does not name ${o.op}`);
@@ -104,7 +110,15 @@ export function validateDeviceDispatch(dir = 'device-dispatch/v1') {
           prev[rq] = d;
         }
       });
-      for (const a of doc.setup.attempts) coverage.ops.add(a.command.op);
+      for (const a of doc.setup.attempts) {
+        coverage.ops.add(a.command.op);
+        const unnumbered = CATALOGUE.ops.find((o) => o.op === a.command.op)?.numbered === false;
+        if (unnumbered !== (a.job_number === null)) fail(`fixtures/${f}: ${a.request_id} has a job number exactly when its op is numbered`);
+      }
+      for (const [i, s] of doc.steps.entries()) {
+        if (s.ill_formed && (s.step !== 'result' || v.result(s.result))) fail(`fixtures/${f}: step ${i + 1} is marked ill_formed but its result fits the schema`);
+        if (s.step === 'result' && !v.result(s.result) && !s.ill_formed) fail(`fixtures/${f}: step ${i + 1} result ${JSON.stringify(v.result.errors)}`);
+      }
     } else if (doc.kind === 'commands') {
       const got = replayCommands(doc.cases);
       doc.cases.forEach((c, i) => {

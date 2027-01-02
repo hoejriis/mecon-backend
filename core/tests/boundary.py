@@ -1,7 +1,7 @@
-"""The module boundary rule (core/README.md, "Modules"), checked from the source by ``test_boundary.py``.
+"""The module boundary rule (core/README.md, "Modules"), checked from the source by the boundary tests.
 
 Inside ``mecon_core``, a module (``messaging``, ``identity``, ``devices``, ``observations``, ``federation``,
-``operations``, ``tokens``, ``jobs``, ``coverage_sources``, ``custody``) may import anything of its own, but of another module only
+``operations``, ``tokens``, ``jobs``, ``coverage_sources``, ``custody``, ``leases``) may import anything of its own, but of another module only
 ``mecon_core.<other>.api`` (and names in it). The framework outside the modules is held to the same rule. Importing a module's bare package (``from mecon_core
 import messaging``) is a violation too: it would open its internals. Imports are read statically (``import`` and
 ``from ... import``, absolute or relative); a dynamic import (``importlib``) is not seen and is not used.
@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 
 MODULE_NAMES = ("messaging", "identity", "devices", "observations", "federation", "operations", "tokens",
-                "jobs", "coverage_sources", "custody")
+                "jobs", "coverage_sources", "custody", "leases")
 
 
 def _resolve(module: str | None, level: int, package: tuple[str, ...]) -> str:
@@ -105,8 +105,8 @@ def sql_violations(src_root: Path, objects: dict[str, tuple[str, str]], package:
 
 # -- routes -------------------------------------------------------------------------------------------------------------
 
-# The routes that are not caller-scoped: health, session lookup and its feed, and the sign-in and sign-out routes.
-UNSCOPED_ROUTES = frozenset({"/healthz", "/readyz", "/lookup", "/revocations", "/reader/login/start",
+# The routes that are not caller-scoped: health and the build, session lookup and its feed, and the sign-in and sign-out routes.
+UNSCOPED_ROUTES = frozenset({"/healthz", "/readyz", "/version", "/reader/health", "/lookup", "/revocations", "/reader/login/start",
                              "/reader/login/poll", "/reader/login/approve", "/reader/login/confirm", "/reader/logout",
                              "/reader/endpoint-discovery/catalogue", "/reader/endpoint-discovery/identity",
                              "/reader/endpoint-discovery/exchange"})

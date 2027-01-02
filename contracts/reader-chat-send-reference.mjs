@@ -10,7 +10,8 @@
 // on the capability still works against either.
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.30';
+// The major version only: the draft number is stated in reader-api/v1/openapi.yaml (info.version) and nowhere else.
+export const CONTRACT_VERSION = 'mecon-reader-api/1';
 export const SEND_AUTHORIZATIONS = ['authorized', 'receive_only', 'device_absent'];
 /** Refusal codes the extensions add, each with the status it is answered with. */
 export const REFUSALS = {

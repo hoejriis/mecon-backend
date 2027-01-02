@@ -64,6 +64,9 @@ def spans(m):
     return [(mutation_select.repo_path(SRC / m[2]), e[0]) for e in m[3]]
 
 MUTANTS = [
+    # ---- which build answers ----
+    ("vf1", "the health answer names the core's commit as the facade's", "app.py",
+     [('body["facade_commit"] = build["commit"]', 'body["facade_commit"] = body["commit"]')]),
     # ---- CSRF and Origin reach the lookup on every write ----
     ("c1", "the CSRF token is dropped when calling the lookup", "app.py",
      [('csrf_token=request.headers.get("x-csrf-token") if purpose == "write" else None,', "csrf_token=None,")]),
@@ -144,7 +147,7 @@ MUTANTS = [
     ("v1", "a send body is not validated", "app.py",
      [("body = v.send_request(await json_body(request))", "body = await json_body(request)")]),
     ("v2", "a lease request with a body accepted", "app.py",
-     [("if await request.body():", "if False:")]),
+     [("if await read_body(request, cfg.max_body_bytes):", "if False:")]),
     ("v3", "the login body is not validated", "app.py",
      [('body = v.login_request(await json_body(request))', 'body = await json_body(request)')]),
     ("e1", "error body missing retryable", "app.py",
@@ -610,7 +613,7 @@ MUTANTS = [
     ("tk7", "a mint body that is not an object reaches the core", "tokens.py",
      [("        if not isinstance(body, dict):\n", "        if False:\n")]),
     ("tk8", "a mint body is read without its size bound", "tokens.py",
-     [("            if len(raw) > MAX_BODY:\n", "            if False:\n")]),
+     [("read_body(request, MAX_BODY)", "read_body(request, 1 << 30)")]),
     ("tk9", "a malformed token id reaches the core", "tokens.py",
      [("        if not TOKEN_ID.fullmatch(token_id):\n", "        if False:\n")]),
     ("tk10", "a mint's answer, the secret's, is not marked no-store", "tokens.py",
@@ -629,6 +632,29 @@ MUTANTS = [
      [('        if r is None or r["minted_by"] != u.id:\n', "        if r is None:\n")]),
     ("tk17", "the fake token core lists every token", "fakes/tokens.py",
      [('if r["minted_by"] == u.id]}', "]}")]),
+    # ---- the operator's reads: jobs, enrolments and the broker status ----
+    ("or1", "a token without the route's area reaches the core", "operator_reads.py",
+     [('        if caller.credential == "agent_token" and caller.capabilities', '        if False and caller.capabilities')]),
+    ("or2", "the admin area opens the fleet's jobs", "operator_reads.py",
+     [('    "listJobs": "fleet",\n', '    "listJobs": "admin",\n')]),
+    ("or3", "the fleet area opens the broker status", "operator_reads.py",
+     [('    "getBrokerStatus": "admin",\n', '    "getBrokerStatus": "fleet",\n')]),
+    ("or4", "a browser session needs an area", "operator_reads.py",
+     [('        if caller.credential == "agent_token" and caller.capabilities', '        if caller.capabilities')]),
+    ("or5", "a malformed id reaches the core", "operator_reads.py",
+     [("            if not IDS[name].fullmatch(value):\n", "            if False:\n")]),
+    ("or6", "an operator's read may be stored by a cache", "operator_reads.py",
+     [('            resp.headers["Cache-Control"] = "no-store"\n', "")]),
+    ("or7", "a bearer's refusal clears the session cookie", "operator_reads.py",
+     [("                if is_bearer(request):\n", "                if False:\n")]),
+    ("or8", "an unhandled error's message is logged", "operator_reads.py",
+     [('op, type(exc).__name__)', 'op, exc)')]),
+    ("or9", "the core's reads are not checked against the contract", "http_operator_reads.py",
+     [('            if not valid(OPERATIONS[op]["answer"], parsed):\n', "            if False:\n")]),
+    ("or10", "a core that does not serve the route answers not_found", "http_operator_reads.py",
+     [("        if not isinstance(code, str) or code not in REFUSALS.get(status, ()):\n", "        if status not in REFUSALS:\n")]),
+    ("or11", "the operator's reads are sent without the service token", "http_operator_reads.py",
+     [('            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token()}\n', '            headers = {"Accept": "application/json"}\n')]),
     # ---- the HTTP token adapter ----
     ("ht1", "token calls are sent without the service token", "http_tokens.py",
      [('headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token()}', 'headers = {"Accept": "application/json"}')]),
@@ -655,6 +681,25 @@ MUTANTS = [
       ("status, raw, retry_after = await asyncio.wait_for(self._io._send(req), self.timeout_s)", "status, raw, retry_after = await self._io._send(req)")]),
     ("ht12", "a record revoked without a reason, or with a reason and no revocation, is accepted", "http_tokens.py",
      [('            and (t["revoked_at"] is None) == (t["revoked_reason"] is None)):', "            ):")]),
+    # ---- the last log events (admin_events.py, http_events.py); these run only their own tests ----
+    ("ae1", "an account without the admin area is not refused before the core", "admin_events.py",
+     [('        if caller.capabilities.get("admin") != "available":', "        if False:")]),
+    ("ae2", "an agent token sees the facade's events while the core cannot say whether it names a fleet", "admin_events.py",
+     [('        if caller.credential == "agent_token":', "        if False:")]),
+    ("ae3", "the core's refusal is read as a core that cannot answer", "admin_events.py",
+     [('            if e.code == "forbidden":', "            if False:")]),
+    ("ae4", "a refused bearer clears the browser's cookie", "admin_events.py",
+     [("                r.clear_cookie = False", "                pass")]),
+    ("ae5", "an event later than the other service has answered for is shown, and the next is missed", "admin_events.py",
+     [("    cut = min(", "    cut = max(")]),
+    ("ae6", "two events at one time are split", "admin_events.py",
+     [('        events = [e for e in events if e["ts"] <= cut]\n', "        events = events[:limit]\n")]),
+    ("ae7", "a time to read on from is given while the core cannot answer", "admin_events.py",
+     [('None if core is None else max(cut, since or 0)', "max(cut, since or 0)")]),
+    ("ae8", "the core's answer is used unchecked", "http_events.py",
+     [("        if status == 200 and valid_answer(parsed, limit):", "        if status == 200:")]),
+    ("ae9", "a parameter given twice is accepted", "admin_events.py",
+     [("        if len(values) > 1:", "        if False:")]),
     # ---- the anonymous public map feed (public_map.py); these run only the feed's own tests ----
     ("pm1", "public map: a reception through a source that is not eligible counts", "public_map.py",
      [("        if source not in self.sources:\n            return False\n", "")]),
@@ -1101,10 +1146,30 @@ MUTANTS = [
        '        json.dumps(parsed, ensure_ascii=True).encode("utf-8")\n')]),
     ("ub4", "an exchange grant with a lone surrogate reaches the core and fails as a retryable outage",
      "endpoint_discovery.py",
-     [("            body = scalar_values_only(json.loads(await request.body()))\n",
-       "            body = json.loads(await request.body())\n")]),
+     [("            body = scalar_values_only(json.loads(raw))\n",
+       "            body = json.loads(raw)\n")]),
     ("ub5", "a token mint body with a lone surrogate reaches the core and fails as a retryable outage", "tokens.py",
      [("            body = scalar_values_only(json.loads(raw))\n", "            body = json.loads(raw)\n")]),
+    # ---- the bound of a request body (tests/test_body_bound.py, Issue #486) ----
+    ("bd1", "the bytes of a body are not counted against the bound", "bodies.py",
+     [("        if len(raw) + len(chunk) > limit:\n", "        if False:\n")]),
+    ("bd2", "a body of exactly the bound is refused", "bodies.py",
+     [("        if len(raw) + len(chunk) > limit:\n", "        if len(raw) + len(chunk) >= limit:\n")]),
+    ("bd3", "a body one byte over the bound is served", "bodies.py",
+     [("        if len(raw) + len(chunk) > limit:\n", "        if len(raw) + len(chunk) > limit + 1:\n"),
+      ("int(declared) > limit)", "int(declared) > limit + 1)")]),
+    ("bd4", "a declared length over the bound is not refused before the body is read", "bodies.py",
+     [('    if declared.isascii() and declared.isdigit() and', '    if False and')]),
+    ("bd5", "a declared length of exactly the bound is refused", "bodies.py",
+     [("int(declared) > limit)", "int(declared) >= limit)")]),
+    ("bd6", "a declared length of thousands of digits is converted", "bodies.py",
+     [("(len(declared) > 18 or int(declared) > limit)", "int(declared) > limit")]),
+    ("bd7", "a body over the bound is answered as an outage", "app.py",
+     [("            except BodyTooLarge:\n                return error_response(rid, body_too_large())\n", "")]),
+    ("bd8", "an exchange body over the bound is answered as an outage", "endpoint_discovery.py",
+     [("            except BodyTooLarge:\n                return error_response(rid, body_too_large())\n", "")]),
+    ("bd9", "the exchange routes ignore the configured bound", "app.py",
+     [("                                            max_body_bytes=cfg.max_body_bytes,\n", "")]),
     # ---- isolation through the facade against the public core (tests/test_core_isolation.py, over HTTP and SSE) ----
     ("is1", "a cached Caller is answered for any credential, so one user's list is served with another's session",
      "sessions.py",
@@ -1328,6 +1393,7 @@ MUTANTS = [
 
 PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py", "tests/test_public_map_run.py",
                     "tests/test_public_map_fleet.py"]
+ADMIN_EVENTS_TESTS = ["tests/test_admin_events.py"]
 APP_TEST_TESTS = ["tests/test_app_test.py"]  # the app test endpoint's own tests; the rest of the suite never imports it
 # The isolation suite against the public core over HTTP and SSE (interop-marked: it starts the core on a socket).
 CORE_ISOLATION_TESTS = ["tests/test_core_isolation.py"]
@@ -1356,7 +1422,7 @@ def run_tests(paths=(), marker="not interop"):
 def old_selection(mid):
     """(pytest arguments, marker, entries it selects, entries of the suite it leaves out, narrowable) of a mutant
     before the coverage map: its group's test files, or the whole suite without the app test endpoint's tests."""
-    for prefix, tests in (("pm", PUBLIC_MAP_TESTS), ("at", APP_TEST_TESTS), ("ed", ENDPOINT_DISCOVERY_TESTS),
+    for prefix, tests in (("ae", ADMIN_EVENTS_TESTS), ("pm", PUBLIC_MAP_TESTS), ("at", APP_TEST_TESTS), ("ed", ENDPOINT_DISCOVERY_TESTS),
                           ("xg", EXCHANGE_TESTS)):
         if mid.startswith(prefix):
             return list(tests), "not interop", tests, (), True

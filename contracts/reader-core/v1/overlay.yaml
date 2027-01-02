@@ -2,7 +2,7 @@
 # ../../scripts/gen_reader_core.py; the prose is in overlay.md. `Name` is a component; [Name, {example: file}] adds fixtures.
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.22
+  version: 1.0.0-draft.23
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   license: {name: Apache-2.0, identifier: Apache-2.0}
 servers:
@@ -19,7 +19,7 @@ tags:
   - {name: writes, description: Contact and channel writes and the device writes they start.}
   - {name: push, description: Web Push subscriptions and preferences.}
   - {name: reports, description: Reports of a message or a contact (draft 19).}
-  - {name: offers, description: Device assignment offers made to the caller (draft 21).}
+  - {name: offers, description: Device assignment offers made to the caller (draft 22).}
   - {name: events, description: The caller's incremental updates.}
   - {name: leases, description: Offline leases and their verification keys.}
   - {name: endpoint-discovery, description: The signed endpoint catalogue and identity answers of contracts/endpoint-discovery/v1 (draft 17).}

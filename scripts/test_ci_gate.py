@@ -17,10 +17,11 @@ def ok(name, n=5):
 
 
 
-# Issue #443: each set of mutation shards and the go job that decides for it. Reader-backend has no set: its two mutation
-# jobs carry their own `if`, as a go job would save one runner turn and cost one in every run with mutants.
+# Issue #443: each set of mutation shards, and each job that runs a whole set, with the go job that decides for it.
 SHARDS = {
-    "core.yml": {"mutation": "mutation-go", "jobs-mutation": "jobs-mutation-go"},
+    "core.yml": {"mutation": "mutation-go", "jobs-mutation": "jobs-mutation-go",
+                 "mutation-changed": "mutation-changed-go", "jobs-mutation-changed": "jobs-mutation-changed-go"},
+    "reader-backend.yml": {"mutation": "mutation-go"},
     "connector.yml": {"mutation": "mutation-go"},
     "contracts.yml": {"mutation": "mutation-go", "mutation-changed": "mutation-changed-go"},
     "ci.yml": {"reader-mutation-shard": "reader-mutation-go"},
@@ -73,7 +74,7 @@ class Decide(unittest.TestCase):
         self.assertEqual(g.decide({"core"}, st)[0], "fail")
 
     def test_advisory_red_stays_green(self):
-        st = {**ok("connector"), "connector / measure (pull_request)": ("failure", ""),
+        st = {"verdict/connector": ("success", "tests=5 await=none"), "connector / measure (pull_request)": ("failure", ""),
               "connector / install-test (pull_request)": ("error", ""),
               "images / publish (push)": ("failure", ""), "release / release (push)": ("failure", "")}
         self.assertEqual(g.decide({"connector"}, st)[0], "pass")
@@ -209,7 +210,8 @@ class Plan(unittest.TestCase):
         paths = g.load_paths(WF)
         for name, pats in paths.items():
             if name == "contracts":
-                self.assertFalse(any(p.startswith("!") for p in pats))
+                # its checks read READMEs, so documentation still starts it; only the archive (Issue #399) does not
+                self.assertEqual([p for p in pats if p.startswith("!")], ["!contracts/archive/**"])
             else:
                 self.assertEqual(pats[-2:], ["!**/*.md", "!docs/**"], name)
 
@@ -500,7 +502,7 @@ class Evaluate(unittest.TestCase):
         import contextlib
         import io
         from unittest import mock
-        f = forge_with_plan("connector")
+        f = forge_with_plan("capture")
         with tempfile.TemporaryDirectory() as d:
             log = os.path.join(d, "log")
             with open(log, "w", encoding="utf-8") as fh:
@@ -509,23 +511,23 @@ class Evaluate(unittest.TestCase):
                                         ("success", "success", "success"), ("failure", "failure", "failure")):
                 with mock.patch.object(g, "make_api", lambda *_: f), mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \
                         contextlib.redirect_stdout(io.StringIO()):
-                    g.main(["verdict", "--component", "connector", "--state", word, "--api", "u", "--repo", "o/r", "--sha", "s", "--log", log])
-                self.assertEqual(g.latest_statuses(f, "o/r", "s")["verdict/connector"][0], verdict, word)
+                    g.main(["verdict", "--component", "capture", "--state", word, "--api", "u", "--repo", "o/r", "--sha", "s", "--log", log])
+                self.assertEqual(g.latest_statuses(f, "o/r", "s")["verdict/capture"][0], verdict, word)
                 self.assertEqual(f.gate(), gate, word)
 
     def test_start_of_job_evaluation_turns_a_green_gate_pending(self):
         # Issue #226: a green verdict job is re-run; its first step evaluates with itself pending, so the old verdict
         # stops counting at once, before the forge's own pending row is read by anyone.
-        f = forge_with_plan("connector")
-        f.put("verdict/connector", "success", "tests=9")
-        f.put("connector / test (pull_request)", "success")
+        f = forge_with_plan("capture")
+        f.put("verdict/capture", "success", "tests=9")
+        f.put("capture / test (pull_request)", "success")
         g.evaluate_and_post(f, "o/r", "s")
         self.assertEqual(f.gate(), "success")
-        g.evaluate_and_post(f, "o/r", "s", ("connector", "test", "pending"))
+        g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "pending"))
         self.assertEqual(f.gate(), "pending")
         # the re-run ends: its verdict step counts itself finished and the gate follows that run's result
-        f.put("verdict/connector", "failure", "tests=0")
-        g.evaluate_and_post(f, "o/r", "s", ("connector", "test", "failure"))
+        f.put("verdict/capture", "failure", "tests=0")
+        g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "failure"))
         self.assertEqual(f.gate(), "failure")
 
     def test_every_verdict_job_starts_with_the_pending_evaluation(self):
@@ -578,8 +580,8 @@ class Evaluate(unittest.TestCase):
     def test_verdict_command_counts_its_own_running_job_as_finished(self):
         # The verdict step runs inside the job, whose native status is still pending; a component with no aggregate
         # job would otherwise never get a final gate.
-        f = forge_with_plan("connector")
-        f.put("connector / test (pull_request)", "pending")
+        f = forge_with_plan("capture")
+        f.put("capture / test (pull_request)", "pending")
         old = g.make_api
         g.make_api = lambda base, tok: f
         os.environ["GH_TOKEN"] = "x"
@@ -587,15 +589,15 @@ class Evaluate(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d:
                 xml = os.path.join(d, "r.xml")
                 open(xml, "w").write('<testsuite tests="7" skipped="0"/>')
-                rc = g.main(["verdict", "--component", "connector", "--state", "success", "--api", "u", "--repo", "o/r",
+                rc = g.main(["verdict", "--component", "capture", "--state", "success", "--api", "u", "--repo", "o/r",
                              "--sha", "s", "--junit", xml])
                 self.assertEqual(rc, 0)
                 self.assertEqual(f.gate(), "success")
                 # a failed job's verdict step posts a red gate the same way
-                f2 = forge_with_plan("connector")
-                f2.put("connector / test (pull_request)", "pending")
+                f2 = forge_with_plan("capture")
+                f2.put("capture / test (pull_request)", "pending")
                 g.make_api = lambda base, tok: f2
-                g.main(["verdict", "--component", "connector", "--state", "failure", "--api", "u", "--repo", "o/r",
+                g.main(["verdict", "--component", "capture", "--state", "failure", "--api", "u", "--repo", "o/r",
                         "--sha", "s", "--junit", xml])
                 self.assertEqual(f2.gate(), "failure")
         finally:
@@ -796,24 +798,25 @@ class OneJobCore(unittest.TestCase):
                 ("push", "none", "none", ""), ("pull_request", "shards", "one", "jobs-mutation-changed,mutation-all"),
                 ("pull_request", "none", "shards", "mutation-all"), ("pull_request", "", "", ""),
                 # a nightly is advisory: nothing re-evaluates main's gate after its shards, so it must not wait for them
-                ("schedule", "shards", "shards", ""), ("workflow_dispatch", "shards", "shards", "mutation-all")):
+                ("schedule", "shards", "shards", ""), ("workflow_dispatch", "shards", "shards", "")):
             out = subprocess.run(["bash", "-e", "-c", shell], env={"EVENT": event, "CORE": core, "JOBS": jobs, "PATH": os.environ["PATH"]},
                                  check=True, capture_output=True, text=True).stdout.splitlines()
             self.assertEqual(out[out.index("--await") + 1], want, (event, core, jobs))
 
     def test_jobs_start_only_after_a_green_test_job(self):
-        for job, out, how in (("mutation-changed", "core", "one"), ("jobs-mutation-changed", "jobs", "one"),
+        for job, out, how in (("mutation-changed-go", "core", "one"), ("jobs-mutation-changed-go", "jobs", "one"),
                               ("mutation-go", "core", "shards"), ("jobs-mutation-go", "jobs", "shards")):
             cond = re.search(r"(?m)^    if:(.*)$", self.jobs[job]).group(1)
             self.assertIn("!failure() && !cancelled()", cond, job)
             self.assertIn(f"needs.test.outputs.{out} == '{how}'", cond, job)
             self.assertRegex(self.jobs[job], r"(?m)^    needs: test$", job)
-        for shard in ("mutation", "jobs-mutation"):  # no `if`: each follows its go job (Issue #443)
+        for shard in ("mutation", "jobs-mutation", "mutation-changed", "jobs-mutation-changed"):  # no `if`: each follows its go job
             self.assertNotRegex(self.jobs[shard], r"(?m)^    if:", shard)
             self.assertRegex(self.jobs[shard], rf"(?m)^    needs: \[{shard}-go, test\]$", shard)
         for job in ("mutation-changed", "jobs-mutation-changed", "mutation-all"):  # each gating job ends with an evaluation
             self.assertIn(f"evaluate --component core --job {job} ", self.jobs[job])
         self.assertEqual(sorted(self.jobs), sorted(["test", "mutation-changed", "jobs-mutation-changed", "mutation",
+                                                    "mutation-changed-go", "jobs-mutation-changed-go",
                                                     "jobs-mutation", "mutation-go", "jobs-mutation-go", "mutation-all",
                                                     "mutation-report"]))
 
@@ -938,7 +941,7 @@ class OneJobReaderBackend(unittest.TestCase):
         parts = re.search(r"(?m)^        part: \[(.*)\]$", self.jobs["mutation"]).group(1).split(", ")
         both = ",".join(f"mutation-{n}" for n in parts)
         for event, mutants, want in (("pull_request", "on", both), ("pull_request", "none", ""), ("pull_request", "", ""),
-                                     ("push", "none", ""), ("schedule", "on", ""), ("workflow_dispatch", "on", both)):
+                                     ("push", "none", ""), ("schedule", "on", ""), ("workflow_dispatch", "on", "")):
             out = subprocess.run(["bash", "-e", "-c", shell], env={"EVENT": event, "MUTANTS": mutants, "PATH": os.environ["PATH"]},
                                  check=True, capture_output=True, text=True).stdout.splitlines()
             self.assertEqual(out[out.index("--await") + 1], want, (event, mutants))
@@ -953,14 +956,16 @@ class OneJobReaderBackend(unittest.TestCase):
 
     def test_the_mutation_jobs_start_only_after_a_green_test_job_and_end_with_an_evaluation(self):
         job = self.jobs["mutation"]
-        cond = re.search(r"(?m)^    if:(.*)$", job).group(1)
+        cond = re.search(r"(?m)^    if:(.*)$", self.jobs["mutation-go"]).group(1)
         self.assertIn("!failure() && !cancelled() && needs.test.outputs.mutation == 'on'", cond)
-        self.assertRegex(job, r"(?m)^    needs: test$")
+        self.assertRegex(self.jobs["mutation-go"], r"(?m)^    needs: test$")
+        self.assertNotRegex(job, r"(?m)^    if:")  # it follows its go job (Issue #443)
+        self.assertRegex(job, r"(?m)^    needs: \[mutation-go, test\]$")
         self.assertIn("fail-fast: false", job)
         last = re.split(r"(?m)^(?=      - )", job)[-1]
         self.assertIn('evaluate --component reader-backend --job "mutation-${{ matrix.part }}" ', last)
         self.assertIn("if: always() && github.event_name != 'schedule'\n", last)
-        self.assertEqual(sorted(self.jobs), ["mutation", "mutation-report", "test"])
+        self.assertEqual(sorted(self.jobs), ["mutation", "mutation-go", "mutation-report", "test"])
 
     def test_every_step_after_the_scope_step_is_skipped_outside_the_filter(self):
         steps = re.split(r"(?m)^(?=      - )", self.jobs["test"])[1:]
@@ -994,6 +999,66 @@ class OneJobReaderBackend(unittest.TestCase):
             for state, want in (("pending", "wait"), ("failure", "fail"), ("success", "pass")):
                 new = {f"reader-backend / mutation-{n} (workflow_dispatch)": (state, "") for n in (1, 2)}
                 self.assertEqual(g.decide({"reader-backend"}, {**rows, **new, **old})[0], want, (before, state))
+
+
+class ConnectorShards(unittest.TestCase):
+    """Issue #554: the connector's test verdict names its mutation shards, and each shard ends with an evaluation."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(WF, "connector.yml"), encoding="utf-8") as f:
+            cls.jobs = Scope._jobs(f.read())
+        cls.names = [f"mutation-{n}" for n in re.search(r"(?m)^        shard: \[(.*)\]$", cls.jobs["mutation"]).group(1).split(", ")]
+
+    def _gate(self, verdict="tests=686 mutation=on await=mutation-1,mutation-2,mutation-3,mutation-4 inherited", **shards):
+        """The verdict on rows as the forge lists them, newest first. shards: one="success", ..., in the order of the names."""
+        rows = {f"connector / {name} (pull_request)": (s, "") for name, s in zip(self.names, shards.values()) if s}
+        return g.decide({"connector"}, {**rows, "connector / test (pull_request)": ("success", ""), "verdict/connector": ("success", verdict)})[0]
+
+    def test_the_gate_waits_for_every_shard_and_one_red_shard_is_red(self):
+        green = {"one": "success", "two": "success", "three": "success", "four": "success"}
+        self.assertEqual(self._gate(), "wait")  # pull request 471: no shard had reported, and the gate was green
+        self.assertEqual(self._gate(**dict.fromkeys(green, "pending")), "wait")
+        self.assertEqual(self._gate(**green), "pass")
+        for name in green:
+            self.assertEqual(self._gate(**{**green, name: "pending"}), "wait", name)
+            self.assertEqual(self._gate(**{**green, name: "failure"}), "fail", name)
+            self.assertEqual(self._gate(**{**dict.fromkeys(green, "pending"), name: "failure"}), "fail", name)
+
+    def test_a_verdict_that_names_none_waits_for_none_and_an_old_one_for_all(self):
+        self.assertEqual(self._gate("tests=686 mutation=na await=none"), "pass")
+        self.assertEqual(self._gate("tests=686 mutation=on"), "wait")
+        self.assertEqual(g.COMPONENTS["connector"][3], self.names)
+
+    def test_the_verdict_names_the_shards_exactly_when_the_go_job_starts_them(self):
+        block = self.jobs["test"].split("      - name: Post the test verdict", 1)[1]
+        body = re.search(r"(?m)^        run: \|\n((?:          .*\n|\n)+)", block).group(1)
+        shell = "".join(line[10:] for line in body.splitlines(True))
+        shell = re.sub(r"\$\{\{.*?\}\}", "x", shell).replace("python3 scripts/ci_gate.py", "printf '%s\\n'")
+        all_ = ",".join(self.names)
+        go = re.search(r"(?m)^    if:(.*)$", self.jobs["mutation-go"]).group(1)
+        for part in ("needs.scope.outputs.full != 'false'", "needs.scope.outputs.mutation != 'false'",
+                     "!(github.event_name == 'push' && github.ref == 'refs/heads/main')"):
+            self.assertIn(part, go)
+        pr, main, train = "refs/pull/1/head", "refs/heads/main", "refs/heads/train/1"
+        for event, ref, full, mutation, want in (
+                ("pull_request", pr, "", "true", all_), ("pull_request", pr, "", "", all_),  # no answer: the shards run
+                ("pull_request", pr, "", "false", ""), ("pull_request", pr, "false", "false", ""),
+                ("push", main, "true", "", ""), ("push", main, "false", "", ""), ("push", train, "true", "", all_),
+                ("workflow_dispatch", pr, "", "", all_), ("schedule", main, "", "", "")):
+            env = {"EVENT": event, "GITHUB_REF": ref, "FULL": full, "MUTATION": mutation, "PATH": os.environ["PATH"]}
+            out = subprocess.run(["bash", "-e", "-c", shell], env=env, check=True, capture_output=True, text=True).stdout.splitlines()
+            self.assertEqual(out[out.index("--await") + 1], want, (event, ref, full, mutation))
+
+    def test_each_shard_has_its_own_name_and_ends_with_an_evaluation(self):
+        job = self.jobs["mutation"]
+        self.assertRegex(job, r"(?m)^    name: mutation-\$\{\{ matrix\.shard \}\}(  #.*)?$")
+        self.assertIn(f"MUTATION_SHARD: ${{{{ matrix.shard }}}}/{len(self.names)}\n", job)
+        self.assertIn('--job "mutation-${{ matrix.shard }}" --out', job)  # the nightly report finds the outcome by this name
+        self.assertRegex(job, r"(?m)^      statuses: write$")
+        last = re.split(r"(?m)^(?=      - )", job)[-1]
+        self.assertIn('evaluate --component connector --job "mutation-${{ matrix.shard }}" --state "${{ job.status }}"', last)
+        self.assertIn("if: always() && github.event_name != 'schedule'\n", last)
 
 
 class MutationLabel(unittest.TestCase):
@@ -1189,7 +1254,7 @@ class MutationLabel(unittest.TestCase):
         self.assertEqual(Scope._run_scope(Scope(), ["capture/src/a.py"]), (0, "run=true\n"))
 
     def test_verdict_command_posts_the_marker(self):
-        f = forge_with_plan("connector")
+        f = forge_with_plan("capture")
         old = g.make_api
         g.make_api = lambda base, tok: f
         os.environ["GH_TOKEN"] = "x"
@@ -1197,17 +1262,17 @@ class MutationLabel(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d:
                 xml = os.path.join(d, "r.xml")
                 open(xml, "w").write('<testsuite tests="7" skipped="0"/>')
-                f.put("connector / test (pull_request)", "pending")
-                g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "off", "--api", "u",
+                f.put("capture / test (pull_request)", "pending")
+                g.main(["verdict", "--component", "capture", "--state", "success", "--mutation", "off", "--api", "u",
                         "--repo", "o/r", "--sha", "s", "--junit", xml])
                 self.assertEqual(f.gate(), "failure")
                 self.assertIn(self.REASON, [r for r in f.rows if r["context"] == "gate"][-1]["description"])
-                g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "early", "--api", "u",
+                g.main(["verdict", "--component", "capture", "--state", "success", "--mutation", "early", "--api", "u",
                         "--repo", "o/r", "--sha", "s", "--junit", xml])
                 self.assertEqual(f.gate(), "failure")
-                self.assertIn("mutation=early", [r for r in f.rows if r["context"] == "verdict/connector"][-1]["description"])
-                f.put("connector / test (pull_request)", "pending")
-                g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "on", "--api", "u",
+                self.assertIn("mutation=early", [r for r in f.rows if r["context"] == "verdict/capture"][-1]["description"])
+                f.put("capture / test (pull_request)", "pending")
+                g.main(["verdict", "--component", "capture", "--state", "success", "--mutation", "on", "--api", "u",
                         "--repo", "o/r", "--sha", "s", "--junit", xml])
                 self.assertEqual(f.gate(), "success")
         finally:
@@ -1234,8 +1299,8 @@ class MutationLabel(unittest.TestCase):
             # parse_paths must still read the filter with `types:` beside it
             self.assertTrue(g.parse_paths(text), fname)
         for fname, shards in SHARDS.items():
-            if fname == "core.yml":
-                continue  # its test job plans the sets (OneJobCore)
+            if fname in ("core.yml", "reader-backend.yml"):
+                continue  # its test job plans the sets (OneJobCore, OneJobReaderBackend)
             jobs = (["reader-mutation-select"] if fname == "ci.yml" else []) + list(shards.values())
             with open(os.path.join(WF, fname), encoding="utf-8") as f:
                 blocks = Scope._jobs(f.read())
@@ -1295,8 +1360,8 @@ class MainSkip(unittest.TestCase):
     def test_go_jobs_skip_on_main_and_without_the_label(self):
         for fname, shards in SHARDS.items():
             blocks = self._blocks(fname)
-            if fname == "core.yml":
-                continue  # the test job's plan says no shards there (OneJobCore)
+            if fname in ("core.yml", "reader-backend.yml"):
+                continue  # the test job's plan says no mutants there (OneJobCore, OneJobReaderBackend)
             for go in shards.values():
                 cond = re.search(r"(?m)^    if:(.*)$", blocks[go]).group(1)
                 self.assertIn("!(github.event_name == 'push' && github.ref == 'refs/heads/main')", cond, f"{fname}: {go}")
@@ -1312,10 +1377,19 @@ class MainSkip(unittest.TestCase):
                 self.assertNotIn("needs.scope.", blocks[shard], f"{fname}: {shard}")
 
     def test_every_matrix_mutation_job_is_listed(self):
-        for fname in SHARDS:  # reader-backend: see SHARDS
+        for fname in SHARDS:
             for name, blk in self._blocks(fname).items():
                 if "mutation" in name and "matrix:" in blk and not name.endswith("-go"):
                     self.assertIn(name, SHARDS[fname], f"{fname}: {name} is a shard set without a go job")
+
+    def test_no_mutant_job_queues_for_a_long_runner_only_to_be_skipped(self):
+        """A job with an `if` waits for its runner before it is skipped, so one that runs mutants must have none."""
+        found = set()
+        for fname in sorted(os.listdir(WF)):
+            for name, blk in self._blocks(fname).items():
+                if "mutation" in name and not re.search(r"(?m)^    runs-on:.*\bshort\b", blk) and re.search(r"(?m)^    if:", blk):
+                    found.add(name)
+        self.assertEqual(found, set())
 
 
 class ManualRun(unittest.TestCase):
@@ -1592,13 +1666,21 @@ class ShortRunners(unittest.TestCase):
         "ci.yml": {"scope", "reader-mutation-go", "reader-mutation"},
         "connector.yml": {"scope", "mutation-go"},
         "contracts.yml": {"scope", "plan", "mutation-go", "mutation-changed-go", "mutation-all"},
-        "core.yml": {"mutation-go", "jobs-mutation-go", "mutation-all"},
+        "core.yml": {"mutation-go", "jobs-mutation-go", "mutation-changed-go", "jobs-mutation-changed-go", "mutation-all"},
         "coverage.yml": {"scope"},
         "gate.yml": {"gate"},
         "images.yml": {"scope"},
         "processing.yml": {"scope"},
+        "reader-backend.yml": {"mutation-go"},
         "scaffolding.yml": {"scope"},
     }
+    # Two jobs work on a long runner and wait for a short one only in the runs that skip them (Issue #485), so their runner
+    # and their `if` must ask the same question: the nightly report works in nightly and manual runs only, and the
+    # Reader's mutant count in every run but a push to main.
+    REPORT = "mutation-report"
+    SELECT = "reader-mutation-select"
+    MAIN = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    NIGHTLY = "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')"
 
     def _short(self):
         for fname in sorted(os.listdir(WF)):
@@ -1611,17 +1693,47 @@ class ShortRunners(unittest.TestCase):
 
     def test_exactly_these_jobs_run_on_the_short_runners(self):
         found = {}
-        for fname, job, _block in self._short():
-            found.setdefault(fname, set()).add(job)
+        for fname, job, block in self._short():
+            if "runs-on: short\n" in block:
+                found.setdefault(fname, set()).add(job)
         self.assertEqual(found, self.JOBS)
+
+    def test_a_job_that_is_only_skipped_there_never_works_there(self):
+        found = set()
+        for fname, job, block in self._short():
+            if "runs-on: short\n" in block:
+                continue
+            found.add((fname, job))
+            if job == self.SELECT:
+                self.assertEqual(re.search(r"(?m)^    runs-on: *(.*)$", block).group(1),
+                                 "${{ " + self.MAIN + " && 'short' || 'mecon-public' }}")
+                terms = re.search(r"(?m)^    if: *\$\{\{ (.*) \}\}$", block).group(1)
+                self.assertIn(f" && !({self.MAIN}) && ", terms)
+                self.assertNotIn("||", terms)  # every term must hold, so a push to main always skips it
+                continue
+            self.assertEqual(re.search(r"(?m)^    runs-on: *(.*)$", block).group(1),
+                             "${{ " + self.NIGHTLY + " && 'mecon-public' || 'short' }}", f"{fname}: {job}")
+            self.assertRegex(re.search(r"(?m)^    if: *(.*)$", block).group(1),
+                             r"^\$\{\{ always\(\) && " + re.escape(self.NIGHTLY) + r" && needs\.(scope|test)\.outputs\.run != 'false' \}\}$",
+                             f"{fname}: {job}")
+        reports = {("ci.yml", self.SELECT)}
+        for fname in sorted(os.listdir(WF)):
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                if self.REPORT in Scope._jobs(f.read()):
+                    reports.add((fname, self.REPORT))
+        self.assertEqual(found, reports)
+        self.assertEqual(len(reports), 9)
 
     def test_they_do_no_real_work(self):
         for fname, job, block in self._short():
+            if job in (self.REPORT, self.SELECT):
+                continue  # skipped there, see above
             self.assertLessEqual(int(re.search(r"(?m)^    timeout-minutes: (\d+)", block).group(1)), 10, f"{fname}: {job}")
             self.assertEqual(set(re.findall(r"uses: ([\w./-]+)@", block)) - {"actions/checkout"}, set(), f"{fname}: {job}")
             self.assertNotRegex(block, r"\b(npm|pip|make|docker|apt-get|mutation\.py|mutation\.mjs)\b", f"{fname}: {job}")
             if job.endswith("-go"):
-                self.assertEqual(re.findall(r"(?m)^      - .*$", block), ['      - run: echo "the shards run"'], f"{fname}: {job}")
+                steps = re.findall(r"(?m)^      - .*$", block)
+                self.assertRegex("\n".join(steps), r'^      - run: echo "the (shards|mutants) run"$', f"{fname}: {job}")
 
 
 class Retarget(unittest.TestCase):

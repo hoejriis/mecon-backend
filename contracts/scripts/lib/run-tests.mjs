@@ -11,9 +11,10 @@
  * The run is a process group, so stopping it or the timeout stops the test processes it started as well.
  */
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const FAILED = /^✖ (.+?) \(/gm;
@@ -28,9 +29,9 @@ const RUN_TIMEOUT_MS = Math.max(300000, Number(process.env.MUTATION_TIMEOUT_MS) 
 // A runner started from inside `node --test` (as the unit tests of this file do) must not hand its children the parent's test context.
 const childEnv = (extra) => { const e = { ...process.env, ...extra }; delete e.NODE_TEST_CONTEXT; return e; };
 
-const run = (cwd, file, { only = [], skip = [], stopAtFirstFailure = false, timeoutMs = RUN_TIMEOUT_MS, env } = {}) => new Promise((done) => {
+const run = (cwd, file, { only = [], skip = [], stopAtFirstFailure = false, timeoutMs = RUN_TIMEOUT_MS, env, preload } = {}) => new Promise((done) => {
   // The file is run directly (not through `node --test`, which reports a file only when it ends), so that a failing test is seen as it fails.
-  const args = ['--test-reporter=spec'];
+  const args = [...(preload ? ['--import', preload] : []), '--test-reporter=spec'];
   for (const n of only) args.push('--test-name-pattern', `^${escape(n)}$`);
   for (const n of skip) args.push('--test-skip-pattern', `^${escape(n)}$`);
   args.push(file);
@@ -88,22 +89,55 @@ export const innermostCount = (functions, offset) => {
   return best ? best.count : 0;
 };
 
+/** What V8 wrote into `dir`, one file per process: the function lists of each wanted file. */
+const readCoverage = (cwd, dir, wanted) => {
+  const cov = new Map(wanted.map((w) => [w, []]));
+  let files;
+  try { files = readdirSync(dir); } catch { return cov; } // no process wrote there
+  for (const f of files) {
+    let json;
+    try { json = JSON.parse(readFileSync(join(dir, f), 'utf8')); } catch { continue; }
+    for (const e of json.result ?? []) for (const w of wanted) if (e.url === urlOf(cwd, w)) cov.get(w).push(e.functions);
+  }
+  return cov;
+};
+const urlOf = (cwd, w) => pathToFileURL(realpathSync(resolve(cwd, w))).href;
+
 /** Runs one test alone with V8 coverage on; answers { ok, cov: Map<file, functions[]> } for the wanted files. */
 const coverOne = async (cwd, file, name, wanted) => {
   const dir = mkdtempSync(join(tmpdir(), 'reach-'));
   try {
     const r = await run(cwd, file, { only: [name], env: { NODE_V8_COVERAGE: dir } });
-    const cov = new Map(wanted.map((w) => [w, []]));
-    for (const f of readdirSync(dir)) {
-      let json;
-      try { json = JSON.parse(readFileSync(join(dir, f), 'utf8')); } catch { continue; }
-      for (const e of json.result ?? []) for (const w of wanted) if (e.url === pathToFileURL(realpathSync(resolve(cwd, w))).href) cov.get(w).push(e.functions);
-    }
-    return { ok: r.status === 0 && !r.named.length, cov };
+    return { ok: r.status === 0 && !r.named.length, cov: readCoverage(cwd, dir, wanted) };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 };
 
-/** The reach map: for each wanted file, a function offset -> names of the tests that executed that offset. */
+/**
+ * The control run and the reach map in one run of the file: lib/reach-hooks.mjs, loaded before the tests, reads V8's counts
+ * after each of them. Answers { r, reach }; `reach` is null when the run gives no sound map (a list
+ * of tests other than the one the reporter named: tests inside a test, or two of one name), and then each test is run alone (buildReach).
+ */
+const HOOKS = new URL('./reach-hooks.mjs', import.meta.url).href;
+const controlWithReach = async (cwd, file, wanted) => {
+  const dir = mkdtempSync(join(tmpdir(), 'reach-'));
+  try {
+    const out = join(dir, 'tests.json');
+    const r = await run(cwd, file, { preload: HOOKS, env: { REACH_OUT: out, REACH_CHILDREN: join(dir, 'children'), REACH_FILES: JSON.stringify(wanted.map((w) => urlOf(cwd, w))) } });
+    let got;
+    try { got = JSON.parse(readFileSync(out, 'utf8')); } catch { return { r, reach: null }; }
+    const names = [...r.out.matchAll(PASSED)].map((m) => m[1]);
+    const seen = got.tests.map(([n]) => n);
+    if (new Set(seen).size !== seen.length || [...names].sort().join('\n') !== [...seen].sort().join('\n')) return { r, reach: null };
+    const lists = (entries, w) => entries.filter(([url]) => url === urlOf(cwd, w)).map(([, fns]) => fns.map((ranges) => ({ ranges: ranges.map(([startOffset, endOffset, count]) => ({ startOffset, endOffset, count })) })));
+    const reach = new Map(got.tests.map(([name, entries], k) => {
+      const children = readCoverage(cwd, join(dir, 'children', String(k)), wanted);
+      return [name, { cov: new Map(wanted.map((w) => [w, [...lists(got.loaded, w), ...lists(entries, w), ...children.get(w)]])) }];
+    }));
+    return { r, reach };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+};
+
+/** The reach map, one process per test: for each wanted file, a function offset -> names of the tests that executed that offset. */
 const buildReach = async (cwd, file, names, wanted, workers) => {
   const results = new Map();
   const queue = [...names];
@@ -130,8 +164,23 @@ export const lineOffsets = (content, ranges) => {
   return out;
 };
 
+/** A digest of every file under `dir` but node_modules: the same before and after a run that must leave the real files alone. */
+export const treeDigest = (dir) => {
+  const h = createHash('sha256');
+  const walk = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const p = join(d, e.name);
+      if (e.name === 'node_modules') continue;
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile()) { const body = readFileSync(p); h.update(`${relative(dir, p)}\0${body.length}\0`).update(body); }
+    }
+  };
+  walk(dir);
+  return h.digest('hex');
+};
+
 export const makeTestRunner = (file, { reach } = {}) => {
-  let reachResults = null; // test name -> { ok, cov }
+  let reachResults = null; // test name -> { ok, cov }; no `ok` when the test was not run alone
   const reachFiles = reach?.files ?? [];
   const reachWorkers = reach?.workers ?? (Number(process.env.MUTATION_WORKERS) || 4);
   const kills = new Map(); // test name -> how many mutants it killed
@@ -140,13 +189,14 @@ export const makeTestRunner = (file, { reach } = {}) => {
   const aloneOk = new Map(); // test name -> a promise: does it pass alone on the unmutated code?
   let controlDir = null;
   const runTests = async (cwd) => {
-    const r = await classifyCrash(cwd, file, await run(cwd, file));
+    const t0 = Date.now();
+    const first = reachFiles.length && !reachResults ? await controlWithReach(cwd, file, reachFiles) : { r: await run(cwd, file), reach: null };
+    const r = await classifyCrash(cwd, file, first.r);
     if (r.status === 0) controlDir ??= cwd;
     if (r.status === 0) for (const m of r.out.matchAll(PASSED)) cost.set(m[1], Number(m[2]));
     if (r.status === 0 && reachFiles.length && !reachResults) {
-      const t0 = Date.now();
-      reachResults = await buildReach(cwd, file, [...cost.keys()], reachFiles, reachWorkers);
-      runTests.reachInfo = { ms: Date.now() - t0, tests: reachResults.size, failedAlone: [...reachResults].filter(([, v]) => !v.ok).map(([n]) => n) };
+      reachResults = first.reach ?? await buildReach(cwd, file, [...cost.keys()], reachFiles, reachWorkers);
+      runTests.reachInfo = { ms: Date.now() - t0, tests: reachResults.size, oneRun: first.reach !== null, failedAlone: [...reachResults].filter(([, v]) => v.ok === false).map(([n]) => n) };
     }
     return r;
   };
@@ -158,7 +208,7 @@ export const makeTestRunner = (file, { reach } = {}) => {
     const out = [];
     for (const [name, v] of reachResults) {
       // a test that failed when run alone has no trustworthy coverage: it stays in, as the safe side
-      if (!v.ok || v.cov.get(fileRel).some((fns) => offsets.some((o) => innermostCount(fns, o) > 0))) out.push(name);
+      if (v.ok === false || v.cov.get(fileRel).some((fns) => offsets.some((o) => innermostCount(fns, o) > 0))) out.push(name);
     }
     return out;
   };
@@ -168,15 +218,19 @@ export const makeTestRunner = (file, { reach } = {}) => {
   // most, then those of any mutant. A test dearer than the bound is a run by itself, so a mutant never pays for a dear
   // test that comes before the one that kills it for no other reason than that they share a run. The bound is a share of the
   // control run, so it scales with the file. Every candidate is in exactly one run: a survivor has met them all.
+  // The cheap run is never bounded below a fifth of a process start: on a small file the share is a few milliseconds, and a
+  // loaded runner can stretch a near-free test past that, which would move it among the dear ones.
   const RUN_SHARE = 0.02;
   const START_MS = 300;
+  const CHEAP_FLOOR_MS = START_MS / 5;
   const plan = (candidates, group) => {
     const ms = (n) => cost.get(n) ?? 0;
     const bound = RUN_SHARE * [...cost.values()].reduce((a, c) => a + c, 0);
+    const cheapBound = Math.max(bound, CHEAP_FLOOR_MS);
     const cheap = [];
     let spent = 0;
     const byCost = [...candidates].sort((a, b) => ms(a) - ms(b));
-    while (byCost.length && spent + ms(byCost[0]) <= bound) { spent += ms(byCost[0]); cheap.push(byCost.shift()); }
+    while (byCost.length && spent + ms(byCost[0]) <= cheapBound) { spent += ms(byCost[0]); cheap.push(byCost.shift()); }
     const near = groupKills.get(group);
     const score = (n) => (10 * (near?.get(n) ?? 0) + (kills.get(n) ?? 0) + 0.2) / (ms(n) + START_MS);
     const out = cheap.length ? [cheap] : [];
@@ -198,7 +252,7 @@ export const makeTestRunner = (file, { reach } = {}) => {
   // A test that needs an earlier one of the file fails in a run without it, mutant or not, and that is no kill. So the first
   // time a test fails for a mutant it must also pass alone on the unmutated code; else the whole file decides.
   const passesAlone = (name) => {
-    if (reachResults?.has(name)) return reachResults.get(name).ok;
+    if (reachResults?.get(name)?.ok !== undefined) return reachResults.get(name).ok;
     if (!aloneOk.has(name)) aloneOk.set(name, run(controlDir, file, { only: [name] }).then((r) => r.status === 0 && !r.named.length));
     return aloneOk.get(name);
   };

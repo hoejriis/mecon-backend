@@ -1,11 +1,11 @@
 name: coverage
 on:
   pull_request:
-    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/coverage_process_check.sh', '.github/workflows/coverage.yml', '!**/*.md', '!docs/**']
+    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/coverage_process_check.sh', '.github/workflows/coverage.yml', 'scripts/smoke.sh', '!**/*.md', '!docs/**']
     types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main, 'train/**']
-    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/coverage_process_check.sh', '.github/workflows/coverage.yml', '!**/*.md', '!docs/**']
+    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/coverage_process_check.sh', '.github/workflows/coverage.yml', 'scripts/smoke.sh', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
@@ -65,8 +65,12 @@ jobs:
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/coverage.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
             # While the merge train is on, a pull request runs only the gate subset (lint, unit, build); the train's
-            # candidate runs the full set and the changed-line mutants once per batch (owner, 2026-12-29).
+            # candidate runs the full set (owner, 2026-12-29) and, for now, no mutants (below).
             if [ "$MERGE_TRAIN" = on ]; then printf 'full=false\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "merge train on: gate subset"; fi
+          elif [ "$EVENT" = push ] && [ "${GITHUB_REF#refs/heads/train/}" != "$GITHUB_REF" ]; then
+            # A merge-train candidate runs the full set of tests and builds and no mutants: mutants run nightly only
+            # (owner, 2027-01-01, for two weeks to about 2027-01-15).
+            printf 'full=true\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "train candidate: tests and build, no mutants"
           elif [ "$EVENT" = schedule ]; then
             python3 scripts/schedule_moved.py coverage.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
@@ -146,7 +150,7 @@ jobs:
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
         # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
         # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
-        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
+        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push') && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
@@ -178,7 +182,7 @@ jobs:
         working-directory: .
         run: python3 scripts/guarded_mutation.py check coverage
       - name: Nightly run covers the guarded mutants and a seventh of the rest
-        # The scheduled run runs the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # The scheduled run runs the mutants .github/ci/guarded-mutation/ lists (security, authority, destructive
         # and irreversible logic) and the night's seventh of the others (`--rotate 7`: seven nights run each once).
         # A manual run still runs every mutant; pull requests and pushes are unchanged.
         if: needs.scope.outputs.full != 'false' && github.event_name == 'schedule'
@@ -187,7 +191,7 @@ jobs:
           ids=$(python3 scripts/guarded_mutation.py ids coverage --rotate 7)
           echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Mutation check (dedup, durable acks, consent, bounds)
-        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false'
+        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
         # The nightly run is advisory. The forge refuses an expression in a step's continue-on-error (only a job's may
         # carry one), so the run itself turns a scheduled failure into a warning.
         env:
@@ -229,7 +233,8 @@ jobs:
   mutation-report:
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.scope.outputs.run != 'false' }}
     needs: [test, scope]
-    runs-on: mecon-public
+    # On a push or a pull request the `if` skips this job, but the forge first waits for its runner: a short one then.
+    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'mecon-public' || 'short' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -265,8 +270,11 @@ jobs:
       OUT: ${{ github.workspace }}/.image
     steps:
       - uses: actions/checkout@v4
-      - name: Make the tarball's directory (kaniko does not create it)
-        run: mkdir -p "$OUT"
+      - name: Make the tarball's directory (kaniko does not create it), and note the build time
+        id: tag
+        run: |
+          mkdir -p "$OUT"
+          echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       # kaniko builds without a Docker socket or daemon, to a tarball only: this image is not published, and no registry
       # credential is present. It builds linux/amd64 only (kaniko builds the platform it runs on).
       - name: Build to a tarball (no push, no credential)
@@ -278,12 +286,13 @@ jobs:
             --target=runtime
             --build-arg=VERSION=ci
             --build-arg=REVISION=${{ github.sha }}
+            --build-arg=BUILT_AT=${{ steps.tag.outputs.built_at }}
             --destination=mecon-coverage:ci
             --no-push
             --tar-path=${{ env.OUT }}/image.tar
             --reproducible
       - name: Unprivileged, labelled with this commit, no secret in the environment
         run: |
-          python3 scripts/image_tar_check.py "$OUT/image.tar" --user 10001 --revision "$GITHUB_SHA" --version ci \
+          python3 scripts/image_tar_check.py "$OUT/image.tar" --user 10001 --revision "$GITHUB_SHA" --version ci --build-env \
             --entrypoint '["python", "-m", "mecon_coverage"]'
           ls -l "$OUT/image.tar"

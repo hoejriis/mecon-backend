@@ -1,6 +1,7 @@
 """A small JSON Schema check for the reader-core answers, so the running facade needs no schema engine.
 
-It reads the schemas copied from contracts/reader-core/v1 (`reader_core_schemas.py`) and knows exactly the keywords
+It reads the schemas copied from contracts/reader-core/v1 (`reader_core_schemas.py`), and those of the operator's reads
+(`operator_read_schemas.py`), and knows exactly the keywords
 those schemas use; a keyword or format it does not know fails at import, never silently passes.
 `tests/test_http_core.py` checks it against a real JSON Schema validator on the contract's fixtures and on broken
 variants of them.
@@ -13,7 +14,10 @@ import re
 from typing import Any
 
 from .http_lookup import parse_date_time
-from .reader_core_schemas import SCHEMAS
+from . import operator_read_schemas, reader_core_schemas
+
+# The reads' schemas are named `dm.*` and `admin.*`, so no name is in both.
+SCHEMAS = {**reader_core_schemas.SCHEMAS, **operator_read_schemas.SCHEMAS}
 
 KEYWORDS = frozenset(("type", "$ref", "properties", "required", "additionalProperties", "minLength", "maxLength",
                       "items", "allOf", "anyOf", "oneOf", "not", "enum", "const", "minimum", "maximum", "format",

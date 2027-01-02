@@ -3,14 +3,14 @@
   "$id": "urn:mecon:access-tokens:v1:profile",
   "title": "Access tokens profile",
   "type": "object",
-  "required": ["contract", "version", "status", "builds_on", "session_lookup_version", "classes", "areas", "access", "revoke_reasons", "audit_actions", "errors", "parameters", "secret_pattern", "rules", "decisions", "unchanged", "needs_from_other_contracts", "residual_risks", "not_established", "open_choices"],
+  "required": ["contract", "version", "status", "builds_on", "session_lookup_major", "classes", "areas", "access", "revoke_reasons", "audit_actions", "errors", "parameters", "secret_pattern", "rules", "decisions", "unchanged", "needs_from_other_contracts", "residual_risks", "not_established", "open_choices"],
   "additionalProperties": false,
   "properties": {
     "contract": {"const": "mecon-access-tokens"},
     "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
     "status": {"type": "string"},
     "builds_on": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^[a-z-]+/v\\d+$"}},
-    "session_lookup_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "session_lookup_major": {"type": "string", "pattern": "^\\d+$"},
     "classes": {
       "type": "array",
       "minItems": 3,

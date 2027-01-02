@@ -7,16 +7,41 @@ import json
 
 import pytest
 from starlette.routing import Route
+from starlette.testclient import TestClient
 
 from boundary import UNSCOPED_ROUTES
-from identity_helpers import rig  # noqa: F401
+from helpers import make_cfg
+from identity_helpers import BASE_URL, ORIGIN, Clock, Recorder, Rig, key_file, token_file
 from isolation_world import CALLERS, World, leaked
 from mecon_core import access
+from mecon_core.app import create_app
+from mecon_core.config import IdentityConfig
+from mecon_core.identity import api as identity_api
+from mecon_core.service import Core
+from send_world import ports
 from walker import UNSCOPED, Walker, classify, describe, prepare
 
 
 @pytest.fixture
-def w(rig):  # noqa: F811
+def rig(tmp_path):
+    """``identity_helpers.rig`` with the send ports, so the send routes are served and walked."""
+    clock = Clock()
+    core = Core(make_cfg(tmp_path), clock=clock).open()
+    path, token = token_file(tmp_path)
+    cfg = IdentityConfig(origins=(ORIGIN,), public_base_url=BASE_URL, token_file=path,
+                         hmac_key_file=key_file(tmp_path))
+    mailer, send_ports = Recorder(), ports()
+    ident = identity_api.Identity(core, cfg, mailer=mailer, clock=clock, sweep_s=3600)
+    app = create_app(core, close_on_shutdown=False, identity=ident, sends=send_ports)
+    with TestClient(app) as client:
+        r = Rig(core, ident, client, token, clock, mailer)
+        r.sends = send_ports
+        yield r
+    core.close()
+
+
+@pytest.fixture
+def w(rig):
     world = World(rig)
     prepare(world)
     yield world
@@ -25,11 +50,15 @@ def w(rig):  # noqa: F811
 
 # Every route of the core today and the class the walker gives it. A new route fails the walk until it is classified.
 ROUTES = {
-    ("/healthz", "GET", "health"), ("/readyz", "GET", "health"), ("/revocations", "GET", "feed"),
+    ("/healthz", "GET", "health"), ("/readyz", "GET", "health"), ("/version", "GET", "health"),
+    ("/reader/health", "GET", "health"), ("/revocations", "GET", "feed"),
     ("/lookup", "POST", "lookup"), ("/reader/login/start", "POST", "sign_in"), ("/reader/login/poll", "POST", "sign_in"),
     ("/reader/login/approve", "POST", "sign_in"), ("/reader/login/confirm", "POST", "sign_in"),
     ("/reader/devices/list", "POST", "list"), ("/reader/events/read", "POST", "events"),
     ("/reader/logout", "POST", "logout"),
+    ("/reader/conversations/list", "POST", "history"), ("/reader/conversations/get", "POST", "history"),
+    ("/reader/conversations/mark-read", "POST", "history"), ("/reader/messages/list", "POST", "history"),
+    ("/reader/send-attempts/create", "POST", "sends"), ("/reader/send-attempts/get", "POST", "sends"),
     ("/reader/endpoint-discovery/catalogue", "POST", "discovery"), ("/reader/endpoint-discovery/identity", "POST", "discovery"),
     ("/reader/endpoint-discovery/exchange", "POST", "discovery"), ("/reader/endpoint-discovery/grant", "POST", "grant"),
     ("/tokens/mint", "POST", "tokens"), ("/tokens/list", "POST", "tokens"), ("/tokens/revoke", "POST", "tokens"),
@@ -39,10 +68,17 @@ ROUTES = {
     ("/coverage-sources/revoke", "POST", "coverage"),
     ("/observations/sources/list", "POST", "sources"),
     ("/observations/sources/create", "POST", "sources"),
+    ("/observations/sources/action", "POST", "sources"),
+    ("/operations/retention", "POST", "retention"), ("/operations/settings/preview", "POST", "retention"),
+    ("/operations/settings/apply", "POST", "retention"),
+    ("/reader/leases/create", "POST", "leases"), ("/reader/leases/keys", "POST", "leases"),
     ("/push-native/put", "POST", "native_push"), ("/push-native/delete", "POST", "native_push"),
     ("/device-management/fleets/list", "POST", "fleet_reads"), ("/device-management/fleets/accounts", "POST", "fleet_reads"),
     ("/device-management/capabilities", "POST", "fleet_reads"),
     ("/device-management/devices/read", "POST", "fleet_reads"), ("/device-management/fleets/devices", "POST", "fleet_reads"),
+    ("/device-management/offers/list", "POST", "fleet_reads"),
+    ("/device-management/jobs/read", "POST", "job_reads"), ("/device-management/jobs/list", "POST", "job_reads"),
+    ("/jobs/brokers/status", "POST", "job_reads"),
 }
 
 
@@ -206,7 +242,10 @@ def test_a_leak_inside_a_cursor_or_an_account_id_is_caught(w):
 
 def test_the_canaries_are_distinct_and_each_belongs_to_one_caller_or_no_one(w):
     canaries = w.canaries()
-    assert len(canaries) == 3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native)  # a source's id, credential id, value; a push token
+    # a source's id, credential id, value; a push token; a planted conversation's id, title and text; a planted send
+    # attempt's id, identity, target and client id
+    assert len(canaries) == (3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native)
+                             + 3 * len(w.history) + 4 * len(w.attempts))
     assert canaries[w.label["n"]] is None and canaries[w.label["s"]] is None
     assert canaries[w.label["r"]] == "dora" and canaries[w.dev["a"]] == "alice"
     for who in CALLERS:
@@ -228,7 +267,9 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
-                    "fleet.inventory", "sources.read", "sources.write"}
+                    "fleet.inventory", "messaging.read", "messaging.mark_read", "offers.list", "jobs.read", "brokers.read",
+                    "sources.read", "sources.write", "leases.issue", "leases.keys", "retention.read",
+                    "retention.write", "messaging.send", "messaging.send_read"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]
@@ -238,6 +279,9 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
         if row.source == "device-management":  # the fleet reads: an owner's, and no content
             assert not row.content, name
             assert not row.allow & {"fleet_member", "instance_admin"}, name
+            continue
+        if row.resource == "instance":  # the Deployment's own status: the Instance Admin's, and no content
+            assert not row.content and row.allow == {"instance_admin"}, name
             continue
         assert not row.allow & {"fleet_owner", "fleet_member", "instance_admin"}, name
         assert row.allow <= {"assigned_user", "self"}, name

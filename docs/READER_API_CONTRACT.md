@@ -1,13 +1,13 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), a draft, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), a draft (its current draft number is `info.version` in that file), with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
 - HTTPS JSON REST under `/api/reader/v1`; server-sent events (SSE) for server-to-Reader notifications. No direct MQTT or Backend database access.
 - Use the Backend's authenticated session with a host-only `Secure`, `HttpOnly`, `SameSite=Strict` cookie, same-origin by default, CSRF protection for writes and explicit CORS allowlisting for separate Reader origins. SSE uses the same authenticated session; never put credentials in query strings.
 - Every request is scoped by server-side account/identity authorization. Device ownership and administrative role never grant another user's private-message read rights.
-- Error format: `{code, message, request_id, retryable}`; 401 unauthenticated, 403 unauthorized, 404 unavailable/not found without existence disclosure, 409 conflict, 422 invalid request, 429 throttled, 503 temporarily unavailable. Unsupported capabilities are explicitly reported, not simulated.
+- Error format: `{code, message, request_id, retryable}`; 401 unauthenticated, 403 unauthorized, 404 unavailable/not found without existence disclosure, 409 conflict, 422 invalid request, 429 throttled, 503 temporarily unavailable. A Backend, or a proxy in front of it, may refuse an oversized request body with 413 on any operation; nothing was done, and no operation declares it. Unsupported capabilities are explicitly reported, not simulated.
 - A Backend that cannot establish who a session is (whatever answers that is unreachable) answers 503 `unavailable`, `retryable: true`, and leaves the cookie alone; never 401, which signs the Reader out. Every operation that resolves a session declares this 503. A Backend may refuse on what it can judge without the session (Origin, request shape) before resolving it; the cases pin no order between CSRF and session resolution.
 - When `POST /logout` answers 503 or not at all, the Reader signs out locally and retries the server-side logout later; until then it does not use the session.
 - A malformed `limit` or `cursor` on a list is refused with 422 `invalid`, never clamped. History cursors never expire: one the Backend does not recognise as issued for that list is 422, never 410.
@@ -29,7 +29,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `POST /login/link` | (M9 draft) Confirm a link from that page (a form post) |
 | `POST /logout` | Revoke the current session server-side |
 | `GET /session` | Current user, authorized scopes, API capabilities and contract version |
-| `GET /devices` | Assigned Companion IDs, role, capability evidence, battery, reachability and freshness |
+| `GET /devices` | Assigned Companion IDs, role, capability evidence, battery, reachability and freshness; since draft 30 also when the Backend last heard a live status (`last_seen`), the reported firmware version and whether the device is enrolled |
 | `GET /identities` | Authorized messaging identities and assigned device relationships |
 | `GET /conversations?cursor=&limit=` | Authorized conversation summaries |
 | `GET /conversations/{id}` | One authorized conversation (same shape as a list item); 404 when not visible, never 403 |
@@ -38,6 +38,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `GET /contacts` | Authorized contacts |
 | `POST /reports` | (draft 27) Report a message or a contact the caller can read; one report per caller and target; see [Reports](#reports-draft-27) |
 | `PUT /push/native`, `DELETE /push/native` | (draft 28) Register or remove the native app's push token for the signed-in session; see [Native push tokens](#native-push-tokens-draft-28) |
+| `POST /diagnostics` | (draft 29) Send a batch of the app's own content-free diagnostic records; see [Request ids and diagnostics](#request-ids-and-diagnostics-draft-29) |
 | `GET /channels` | Authorized public and private channels, favourites where supported |
 | `POST /contacts`, `PATCH` and `DELETE /contacts/{contact_id}` | (M5 draft) Add a contact to one identity's Companion; the caller's own label and favourite; remove a contact from one identity's Companion |
 | `GET /channel-catalogue`, `POST /channels`, `DELETE /channels/{channel_id}`, `POST /channels/{channel_id}/invites` | (M5 draft) The channels the caller may join; join, add by name and key, or redeem an invite; leave; share as an invite |
@@ -428,7 +429,7 @@ The Backend sends an HTTPS request to every endpoint it pushes to, and the endpo
 
 **The message text is shown** (decided). A push for a message carries the conversation id (to open it on a click), the conversation kind, the sender label and the text: the same values the Reader's conversation view shows for that message, and nothing the conversation view would not. It never carries a key, a token, an identity or device id, an email address or anything of another conversation. The text is cut at a character boundary so the payload is at most 3000 UTF-8 bytes, and `truncated` says whether it was.
 
-**Native push is a different case.** This section is about Web Push to a browser, whose push carries the message text. A push to the native app goes through the platform's push service and is content-free: its payload carries the conversation ID only, with no message text, sender or unread count, and the app fetches the content over this API. The registration of a native push token is [draft 28](#native-push-tokens-draft-28); the sender is not in this contract and not built.
+**Native push is a different case.** This section is about Web Push to a browser, whose push carries the message text. A push to the native app goes through the platform's push service and is content-free: its payload carries the conversation ID only, with no message text, sender or unread count, and the app fetches the content over this API. The registration of a native push token is [draft 28](#native-push-tokens-draft-28), and what the push carries is written [there](#native-push-tokens-draft-28) too.
 
 **The trade-off.** The browser vendor's push service carries every push. With Web Push encryption (`aes128gcm`, RFC 8291, sent with VAPID, RFC 8292) it cannot read the content, but it sees that a push happened, its size and its timing.
 
@@ -519,7 +520,7 @@ The two are independent: an Instance Admin who owns no fleet has `admin` and not
 
 ## Device assignment offers (M8 draft)
 
-**Draft, additive, target, not built.** Part of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 19 cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.assignment_offers`. The calls between the facade and a core are published (reader-core draft 22, session lookup draft 14); neither side serves them yet.
+**Draft, additive, target, not built.** Part of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 19 cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.assignment_offers`. The calls between the facade and a core are published (reader-core draft 23, session lookup draft 14); neither side serves them yet.
 
 A Fleet Owner gives a device to a person by offering it to their account, and the person accepts the offer. This section is the person's half: listing the offers made to their own account and accepting or declining one, so that a client signed in only to the Reader API can be given a Companion without any other interface. The Fleet Owner's half (making and withdrawing an offer) belongs to device management (see "Not established").
 
@@ -528,7 +529,7 @@ A Fleet Owner gives a device to a person by offering it to their account, and th
 - **New operations:** `GET /assignment-offers`, `POST /assignment-offers/{offer_id}/accept`, `POST /assignment-offers/{offer_id}/decline`.
 - **New capability:** `capabilities.assignment_offers`. A Backend that does not serve the offers omits it, a client reads an absent member as `unavailable`, and the operations then answer 404 (`offer-capability`).
 - **New schemas:** `AssignmentOffer`, `AssignmentOfferList`, `AssignmentOfferState`.
-- **New refusals:** 409 `offer_expired`, `offer_answered`, `offer_withdrawn`, `offer_authority_lost`, `device_assigned`, and since draft 30 `user_not_in_fleet`, `assignment_limit`, `device_busy`. A client that does not know one of them reads a 409 that is not retryable and shows that the offer was not answered.
+- **New refusals:** 409 `offer_expired`, `offer_answered`, `offer_withdrawn`, `offer_authority_lost`, `device_assigned`, and since draft 31 `user_not_in_fleet`, `assignment_limit`, `device_busy`. A client that does not know one of them reads a 409 that is not retryable and shows that the offer was not answered.
 - A draft 15 client never calls these operations; nothing it reads changes.
 
 ### An offer
@@ -550,7 +551,7 @@ Every state but `pending` is final. A device has at most one `pending` offer: th
 - **`offer-own`: only the caller's own offers.** `GET /assignment-offers` lists the `pending` offers made to the caller's own account, newest first, not paged. An offer made to another account is never listed, and an accept or a decline of it is 404 `not_found`, the answer for an offer that does not exist, never 403. That holds for every caller, the offerer, a Fleet Owner and an Instance Admin included: an offer is answered only by the account it was made to.
 - **`offer-authority`: the offerer's authority, again at the accept.** An offer is only as good as the offerer's authority now. At the accept the Backend checks that the offerer still holds `device.assign` on the device (in device management: still a Fleet Owner of the device's fleet). If not, the accept is 409 `offer_authority_lost` and nothing changes: the device is not assigned, and the offer stays `pending` (the offerer may regain the right, or the person may decline). A decline needs no authority of the offerer. A client that got `offer_authority_lost` keeps showing the offer, says the person who offered it can no longer give the device, and offers only the decline; it does not retry the accept by itself.
 - **`offer-held`: a device another account holds.** An accept of a device that is assigned to another account is 409 `device_assigned` and nothing changes: neither account's assignment, and the offer stays `pending` and may be declined. This is the conservative answer of this draft; the offering half of device management decides how a reassignment works and may relax it (for example by ending the other assignment first).
-- **`offer-recheck`: the rules of an assignment, again at the accept** (draft 30). What was true when the offer was made may have changed. An accept is 409 `user_not_in_fleet` when the offer was made to an account of the device's fleet and the caller is no longer in it; `assignment_limit` when the caller already holds five devices (a device the caller holds already is not counted again); and `device_busy` while an update is open on the device. Nothing changes, the offer stays `pending`, and it may be declined. These are the refusals of device management's `dm-offer-answer`, in its order. An offer made to an address is not refused `user_not_in_fleet`: the accept makes the account a member. A client offers only the decline after `user_not_in_fleet`; after the other two the person can change what stands in the way (give a device back, wait for the update) and accept again. A client never repeats the accept by itself.
+- **`offer-recheck`: the rules of an assignment, again at the accept** (draft 31). What was true when the offer was made may have changed. An accept is 409 `user_not_in_fleet` when the offer was made to an account of the device's fleet and the caller is no longer in it; `assignment_limit` when the caller already holds five devices (a device the caller holds already is not counted again); and `device_busy` while an update is open on the device. Nothing changes, the offer stays `pending`, and it may be declined. These are the refusals of device management's `dm-offer-answer`, in its order. An offer made to an address is not refused `user_not_in_fleet`: the accept makes the account a member. A client offers only the decline after `user_not_in_fleet`; after the other two the person can change what stands in the way (give a device back, wait for the update) and accept again. A client never repeats the accept by itself.
 - **`offer-idempotent`: an answer is replayed by its key.** An accept and a decline carry an `Idempotency-Key`, scoped to the caller. The same key with the same request (the same operation and the same offer) replays the first answer, 200 with the same body, whatever has happened to the offer since. The same key with another request (a decline after an accept, or another offer) is 409 `conflict` and changes nothing. A refusal records nothing, its key included, so the key may be used again. A missing or malformed key is 422 `invalid`.
 - **`offer-effect`: what an accept does.** An accept assigns the device to the caller with the effect of the offerer's own `device.assign` in device management: the assignment is in force at once, `GET /devices` lists the device by the id the offer named, and its identity, if one is linked, is listed by `GET /identities`. The answer is the offer, now `accepted`.
 - **`offer-closed`: an offer that cannot be answered.** An expired offer (`now >= expires_at`; an answer at exactly `expires_at` is too late) is 409 `offer_expired`; one already accepted or declined (by another request) is 409 `offer_answered`; one the offerer withdrew or replaced is 409 `offer_withdrawn`. Nothing changes, and none of them is listed.
@@ -566,9 +567,9 @@ Every state but `pending` is final. A device has at most one `pending` offer: th
 | `offer_withdrawn` | 409 | accept, decline | The offerer withdrew or replaced the offer |
 | `offer_authority_lost` | 409 | accept | The offerer no longer holds `device.assign` on the device; nothing changed, the offer stays `pending` and may be declined |
 | `device_assigned` | 409 | accept | The device is assigned to another account; nothing changed, the offer stays `pending` and may be declined |
-| `user_not_in_fleet` | 409 | accept | (draft 30) The caller is no longer in the device's fleet; nothing changed, the offer stays `pending` and may be declined |
-| `assignment_limit` | 409 | accept | (draft 30) The caller already holds five devices; nothing changed, the offer stays `pending` and may be declined |
-| `device_busy` | 409 | accept | (draft 30) An update is open on the device; nothing changed, the offer stays `pending` and may be declined |
+| `user_not_in_fleet` | 409 | accept | (draft 31) The caller is no longer in the device's fleet; nothing changed, the offer stays `pending` and may be declined |
+| `assignment_limit` | 409 | accept | (draft 31) The caller already holds five devices; nothing changed, the offer stays `pending` and may be declined |
+| `device_busy` | 409 | accept | (draft 31) An update is open on the device; nothing changed, the offer stays `pending` and may be declined |
 
 All eight are `retryable: false`. The operations also use `conflict` (409, the key with another request), `invalid` (422, the key), `not_found` (404: another account's offer, an unknown one, or the capability is off) and the usual CSRF and origin refusals (403).
 
@@ -706,7 +707,7 @@ The member is the one that already exists, optional and `null` or absent where t
 
 ## Native push tokens (draft 28)
 
-`PUT /push/native` registers the native app's push token for the signed-in session and `DELETE /push/native` removes it. Only the registration is in this contract: the sender of pushes, and what a push carries, are not. It is an optional capability: the session says `capabilities.push_native` is `available`, `unavailable` or `forbidden`, or leaves it out, and a Backend that does not serve it answers 404 `not_found`. An agent token has no session to bind a token to: its capability is `forbidden` and both operations answer 404.
+`PUT /push/native` registers the native app's push token for the signed-in session and `DELETE /push/native` removes it. The operations are the registration only; what a push carries is under **The push** below. It is an optional capability: the session says `capabilities.push_native` is `available`, `unavailable` or `forbidden`, or leaves it out, and a Backend that does not serve it answers 404 `not_found`. An agent token has no session to bind a token to: its capability is `forbidden` and both operations answer 404.
 
 **Request (both operations).** `{platform, token, app_id, environment}`. `platform` is `apns`; `token` is the device token as lowercase hexadecimal, 64 to 200 characters; `app_id` is the app's bundle identifier (letters, digits, `.` and `-`, 1 to 155 characters); `environment` is `production` or `sandbox`. Both operations need the session cookie and the CSRF token.
 
@@ -719,6 +720,16 @@ The member is the one that already exists, optional and `null` or absent where t
 - A removal of a token the session's account does not hold, or holds not at all, is 204 and removes nothing: another account's token is never removed and the answer does not tell the cases apart.
 - A session's tokens end with it: logout, revocation and expiry remove them. A removed account's tokens are removed with it.
 - The token appears in no answer and no log line of the facade or the core.
+
+**The push.** For a new inbound message in a conversation the account can read, a Backend that sends native pushes sends each of the account's registrations a background push (`apns-push-type: background`, `apns-priority: 5`). Its whole payload is:
+
+```json
+{"aps":{"content-available":1},"conversation_id":"<id>"}
+```
+
+- `conversation_id` is a top-level string of 1 to 128 characters: the `id` of the conversation in this API.
+- There is no alert, message text, sender, channel name or unread count, and no other member. The app fetches the conversation itself.
+- One push may stand for several messages of the conversation, and a push may arrive twice, late or not at all. It is a hint to fetch, not a record of a message.
 
 **Cases.** `nativepush-01` to `nativepush-19` (`cases/nativepush.json`, world `native-push`, which has the switch `push_native` and the observable `native-push-tokens`): the capability and its switch, a registration (201), a repeat, a replacement, another installation, a removal and the removal of an unknown token (204), another account's token (409, and its removal that changes nothing), the same token on two installations, logout, the end of one session and a move between sessions, both refusal codes, a schema-invalid body, CSRF and Origin, and an agent token.
 
@@ -749,6 +760,20 @@ The member is the one that already exists, optional and `null` or absent where t
 - **No review side.** Who reads a report, what follows from it and any admin route for it are not part of this contract.
 - **The note.** The contract bounds its length only. Whether it is kept, shown or searched is for the Backend that stores it; it never appears in an answer or a log of the facade.
 - **No rate limit is pinned.** A Backend may answer 429 as for any write.
+
+## Request ids and diagnostics (draft 29)
+
+**Request ids.** Every operation takes an optional `X-Request-Id` request header, a UUID, and every response carries `X-Request-Id`: the request's value when it is a UUID, else (absent or malformed, never refused) one the server makes. The `request_id` of an error body is the same value, so a failure can be named on both sides. The `request_id` of the login operations is a different thing and is unchanged.
+
+**Diagnostics.** `POST /diagnostics` takes `{records: [...]}` from a signed-in session: 1 to 200 records in at most 64 KiB, with closed schemas. A record holds `at`, `kind` (`phase`, `request`, `stall` or `error`), `path` (a route template such as `/conversations/{id}`), `status`, `duration_ms`, `error_class`, `request_id`, `app_version` and `app_build`. The answer is 202 `{accepted: n}`.
+
+- **Content-free.** No message text, no names, no keys and no filled paths. The `path` pattern refuses digits (other than a version segment) and anything that looks like a UUID, but cannot tell a literal segment from a name: the sender is bound by the rule.
+- **Retention and visibility.** Records are kept for 14 days and are visible only to the account that sent them and to operators.
+- **Refusals, in this order.** 401 without a session; 403 for a failed CSRF or Origin check, and for an agent token, which has no session; 413 `payload_too_large` over 64 KiB; 422 `invalid` for an unknown member or a bad value; 429 `throttled` with `retry_after_s` past 30 accepted batches an hour a session. Nothing of a refused batch is recorded.
+
+**Cases.** `diagnostics-01` to `diagnostics-11` (`cases/diagnostics.json`).
+
+**Not established.** No Backend or app implements either rule yet, and no reference model executes the cases.
 
 ## Events and synchronization
 

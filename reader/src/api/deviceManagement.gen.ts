@@ -127,6 +127,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/enrolments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The enrolments the caller may read
+         * @description Exactly the enrolments `getEnrolment` answers to the caller, oldest first: those they opened, those of every fleet they
+         *     own, and those that name them while they are still an owner or a member of the fleet. A caller who may read none gets an
+         *     empty list, never a refusal; an Instance Admin gets no more than any other account. No item carries `binding_nonce`, the
+         *     enrolee's own included: the nonce is only in their read of the one enrolment.
+         */
+        get: operations["listEnrolments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/enrolments/{enrolment_id}": {
         parameters: {
             query?: never;
@@ -564,6 +587,168 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devices/{device_id}/debug-tails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Subscribe to a device's live debug output
+         * @description As `subscribeLogTail`, for the firmware's `debug` stream. A Fleet Owner of the device's fleet subscribes; anyone else is
+         *     refused as the device rule says. The device must list `stream.debug` (`unsupported` otherwise) and be held online by the
+         *     peer asked (`not_reachable` otherwise). The lease is 900 seconds from now; the page renews it while it is open and ends it
+         *     when it is left, and it ends by itself when it is not renewed. Two subscriptions at a time per device and four per caller
+         *     (`subscription_limit`), counted apart from the live log's. The subscribe writes a `debug_started` entry; with the audit
+         *     down it is refused (`unavailable`). On a device whose credentials are revoked it is `device_revoked`. The device itself may
+         *     refuse the subscription, and then it is 409 `device_refused` with the device's reason as the message (`enrolled-unsigned`,
+         *     `untrusted-transport`, `bad_channel_nonce` or `refused`); nothing is written then. The device starts the stream with the
+         *     ring of its running boot, each entry marked `history`, and then sends live entries. Not a job.
+         */
+        post: operations["subscribeDebugTail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/debug-tails/{subscription_id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew a debug subscription for another lease
+         * @description As `renewLogTail`. The caller's own subscription only; any other (a live log subscription included) is `not_found`. The
+         *     lease then runs 900 seconds from now, never more and never added to what was left. One that has ended is
+         *     `subscription_ended`: a new one is made. A caller who no longer holds the right to the device is refused as the device
+         *     rule says, and the subscription has ended. Writes a `debug_renewed` entry; with the audit down it is refused
+         *     (`unavailable`).
+         */
+        post: operations["renewDebugTail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/debug-tails/{subscription_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End a debug subscription (the page was left)
+         * @description As `endLogTail`. The caller's own subscription only; any other is `not_found`. It ends at once and its stream ends with
+         *     the reason `client`, and a `debug_ended` entry is written. It is never refused for the audit: with the audit down the
+         *     subscription ends all the same and its entry is written when the audit is back. Ending one that has ended answers it as
+         *     it is and writes nothing.
+         */
+        delete: operations["endDebugTail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/debug-tails/{subscription_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The live debug output, as a server-sent event stream
+         * @description `text/event-stream`, as the Reader API's `/events` and `readLogTail`: each `data:` line is one `DebugEvent` and its `id:`
+         *     is the event's `id`; a reconnect with `Last-Event-ID` resumes after it. While idle the Backend sends a comment line
+         *     (`: heartbeat`) at least every 25 seconds. A `line` event is one entry of the device's debug ring, as the Backend passes
+         *     it: the firmware's named members (`seq`, `up_ms`, `ts`, `sub`, `ev`, `code`, `dropped`) and the entry's own named fields,
+         *     with any secret it holds removed, and never message text, a key or a position. The entries of the device's running boot
+         *     come first, each with `history: true`; the entries after them are live, with `history: false`. The stream ends with one
+         *     `ended` event naming why (`client`, `expired`, `authority`, `revoked`, `moved`), and nothing comes after it. When the
+         *     subscription's buffer of 200 entries dropped entries after `Last-Event-ID`, a resume starts with one `gap` event that says
+         *     how many (`dropped`), under the id of the last entry dropped, so that nothing is skipped silently. The caller's own
+         *     subscription only; any other is `not_found`. A caller who no longer holds the right to the device is refused as the
+         *     device rule says. The cases read the stream as a batch of the events after `Last-Event-ID` (`DebugBatch`); each of its
+         *     events is what one `data:` line carries.
+         */
+        get: operations["readDebugTail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/devices/{device_id}/debug-rings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read one page of a device's debug ring
+         * @description The firmware's `debug.list`: one page of the ring of the running boot (`this`) or of the one before it (`previous`),
+         *     oldest first, from the entry at offset `from`. The answer is the device's page as it gave it, with `next`: the `from` of
+         *     the page after, or null on the last. A Fleet Owner of the device's fleet reads it; anyone else is refused as the device
+         *     rule says. The device must list `stream.debug` (`unsupported` otherwise) and be held online by the peer asked
+         *     (`not_reachable` otherwise); one whose credentials are revoked is `device_revoked`. The device itself may refuse, and then
+         *     it is 409 `device_refused` with the device's reason as the message. A body that is not `{boot, from}` of this shape is
+         *     `invalid_value`, told only to a Fleet Owner. Each read that the device answered writes a `debug_ring_read` entry (ids
+         *     only, never an entry); with the audit down it is refused (`unavailable`). Not a job.
+         */
+        post: operations["readDebugRing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/devices/{device_id}/wifi-scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read one page of the Wi-Fi networks a device sees
+         * @description The firmware's `diag.wifi.scan`: one page of the networks the device sees, strongest first, 16 to a page and 48 at most
+         *     in all, from offset `from`; with `fresh` true the device scans again. The answer is the device's page as it gave it, with
+         *     `next`: the `from` of the page after, or null on the last. A Fleet Owner of the device's fleet reads it, and only one:
+         *     what a scan shows (the networks around the device) makes it a write-class right, `wifi.scan`, and a Device User, a
+         *     member and an Instance Admin who does not own the fleet are `forbidden`. The device must list `diag.wifi.scan`
+         *     (`unsupported` otherwise) and be held online by the peer asked (`not_reachable` otherwise); one whose credentials are
+         *     revoked is `device_revoked`. The device itself may refuse, and then it is 409 `device_refused` with the device's reason
+         *     as the message. A body that is not `{fresh, from}` of this shape is `invalid_value`, told only to a Fleet Owner. Each read
+         *     that the device answered writes a `wifi_scan_read` entry (ids only, never a network); with the audit down it is refused
+         *     (`unavailable`). Not a job.
+         */
+        post: operations["readWifiScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devices/{device_id}/assignment-offers": {
         parameters: {
             query?: never;
@@ -761,7 +946,7 @@ export interface components {
     schemas: {
         Error: {
             /** @enum {string} */
-            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "device_revoked" | "device_contested" | "subscription_limit" | "subscription_ended" | "offer_answered" | "offer_withdrawn" | "offer_expired" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "binding_invalid" | "cable_required" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
+            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "device_revoked" | "device_contested" | "subscription_limit" | "subscription_ended" | "device_refused" | "offer_answered" | "offer_withdrawn" | "offer_expired" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "binding_invalid" | "cable_required" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
             message: string;
             request_id: string;
             retryable: boolean;
@@ -992,6 +1177,9 @@ export interface components {
             device_refusal: string | null;
             /** @description In the read of the account the enrolment names, and in no other read: the enrolment's nonce while it is `open` and the Fleet Owner who opened it still owns the fleet, and null once it is bound, completed, failed, cancelled or expired, or its opener's authority is gone. Absent from every other read. */
             binding_nonce?: string | null;
+        };
+        EnrolmentList: {
+            enrolments: (components["schemas"]["EnrolmentState"] & unknown)[];
         };
         Account: {
             user_id: components["schemas"]["Id"];
@@ -1299,7 +1487,7 @@ export interface components {
             at: number;
             actor_id: components["schemas"]["Id"];
             /** @enum {string} */
-            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost" | "console_requested" | "logtail_started" | "logtail_renewed" | "logtail_ended" | "logtail_expired" | "offer_made" | "offer_withdrawn" | "offer_accepted" | "offer_declined" | "device_id_contested" | "device_contest_kept" | "device_contest_retired" | "health_policy_changed";
+            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost" | "console_requested" | "logtail_started" | "logtail_renewed" | "logtail_ended" | "logtail_expired" | "offer_made" | "offer_withdrawn" | "offer_accepted" | "offer_declined" | "device_id_contested" | "device_contest_kept" | "device_contest_retired" | "health_policy_changed" | "debug_started" | "debug_renewed" | "debug_ended" | "debug_expired" | "debug_ring_read" | "wifi_scan_read";
             fleet_id?: components["schemas"]["Id"];
             device_id?: components["schemas"]["Id"];
             job_id?: string;
@@ -1315,7 +1503,7 @@ export interface components {
             config_keys?: components["schemas"]["ConfigKey"][];
             /** @description The length in bytes of a console line: never its text. Present on `console_requested` and on no other entry. */
             line_bytes?: number;
-            /** @description The live log subscription of a `logtail_` entry, and of no other. */
+            /** @description The subscription of a `logtail_` entry (a live log) or of a `debug_started`, `debug_renewed`, `debug_ended` or `debug_expired` entry (a debug tail), and of no other. */
             subscription_id?: string;
             /** @description The assignment offer of an `offer_` entry, and of no other. Its account is `target_user_id`, by id: never an address. */
             offer_id?: components["schemas"]["Id"];
@@ -1655,6 +1843,138 @@ export interface components {
             ended_reason: components["schemas"]["LogTailEndReason"] | null;
             events: components["schemas"]["LogTailEvent"][];
         };
+        DebugTailSubscription: {
+            subscription_id: string;
+            device_id: components["schemas"]["Id"];
+            fleet_id: components["schemas"]["Id"];
+            /** @enum {string} */
+            state: "active" | "ended";
+            started_at: number;
+            renewed_at: number;
+            /** @description The end of the lease: at most 900 seconds after `renewed_at`. */
+            expires_at: number;
+            /** @constant */
+            lease_s: 900;
+            ended_reason: components["schemas"]["LogTailEndReason"] | null;
+            /** @description The entry the subscribe or the renewal wrote. */
+            audit_id?: string;
+        };
+        /** @description The entry's own named fields, which the device sends flat beside the named members and the Backend gathers here, as the firmware names them (for example `profile`, `name`, `ms`, `why`, `ssid`, `bssid`, `host`): each a whole number, a boolean, null or a short text (printable, at most 64 characters). A field that is anything else, or holds a secret the Backend holds, is removed. Never message text, a passphrase, a credential, a token, a key or a position. */
+        DebugFields: {
+            [key: string]: number | boolean | null | string;
+        };
+        /** @description One entry of the device's debug ring (the firmware's `debug` stream and `debug.list`): the firmware's named members as such, and the entry's own fields, which the device sends flat beside them, under `fields`. Nothing else. */
+        DebugEntry: {
+            /** @description The entry's number in its boot. */
+            seq: number;
+            /** @description Milliseconds since the device started. */
+            up_ms: number;
+            /** @description When the device recorded it, by its clock, in Unix epoch seconds; null when its clock was not set. */
+            ts: number | null;
+            /** @description The subsystem (for example `wifi`, `mqtt`, `boot`). */
+            sub: string;
+            /** @description The event of the subsystem (for example `drop`, `backoff`, `session`, `reset`). */
+            ev: string;
+            /** @description The raw platform code of the event; null when it has none. */
+            code: number | null;
+            fields: components["schemas"]["DebugFields"];
+            /** @description The entries the device dropped before this one. */
+            dropped: number;
+            /** @description True when the device cut a field that would not fit the entry. */
+            cut: boolean;
+        };
+        DebugEvent: {
+            id: string;
+            /** @constant */
+            kind: "line";
+            /** @description When the Backend passed it, on its clock. */
+            at: number;
+            seq: number;
+            up_ms: number;
+            ts: number | null;
+            sub: string;
+            ev: string;
+            code: number | null;
+            fields: components["schemas"]["DebugFields"];
+            /** @description True for an entry of the ring the device sent when the subscription started; false for a live one. */
+            history: boolean;
+            dropped: number;
+            cut: boolean;
+        } | {
+            id: string;
+            /** @constant */
+            kind: "gap";
+            at: number;
+            dropped: number;
+        } | {
+            id: string;
+            /** @constant */
+            kind: "ended";
+            at: number;
+            reason: components["schemas"]["LogTailEndReason"];
+        };
+        /** @description The stream as the cases read it: the subscription and the events after `Last-Event-ID`, each what one `data:` line carries. */
+        DebugBatch: {
+            subscription_id: string;
+            device_id: components["schemas"]["Id"];
+            fleet_id: components["schemas"]["Id"];
+            /** @enum {string} */
+            state: "active" | "ended";
+            started_at: number;
+            renewed_at: number;
+            expires_at: number;
+            /** @constant */
+            lease_s: 900;
+            ended_reason: components["schemas"]["LogTailEndReason"] | null;
+            events: components["schemas"]["DebugEvent"][];
+        };
+        DebugRingRequest: {
+            /**
+             * @description The ring of the running boot, or of the boot before it.
+             * @enum {string}
+             */
+            boot: "this" | "previous";
+            /** @description The offset of the first entry of the page, oldest first: 0 for the first page, then the `next` of the page before. */
+            from: number;
+        };
+        /** @description One page of a boot's ring as the device gave it, oldest first. */
+        DebugRingPage: {
+            device_id: components["schemas"]["Id"];
+            /** @enum {string} */
+            boot: "this" | "previous";
+            from: number;
+            entries: components["schemas"]["DebugEntry"][];
+            /** @description The `from` of the page after; null on the last page. */
+            next: number | null;
+        };
+        WifiScanRequest: {
+            /** @description True: the device scans again; false: the scan it last made. */
+            fresh: boolean;
+            /** @description The offset of the first network of the page, strongest first: 0 for the first page, then the `next` of the page before. */
+            from: number;
+        };
+        /** @description One network the device sees, as it reported it. */
+        WifiNetwork: {
+            /** @description The network's name; empty for a hidden one. */
+            ssid: string;
+            bssid: string;
+            channel: number;
+            /** @description The signal strength in dBm. */
+            rssi: number;
+            /** @enum {string} */
+            auth: "open" | "wep" | "wpa" | "wpa2" | "wpa3" | "wpa2-wpa3" | "enterprise";
+            /** @description The device's own Wi-Fi profile this network matches; null when it matches none. Never a passphrase. */
+            profile: number | null;
+        };
+        /** @description One page of the device's scan as it gave it: at most 16 networks, strongest first, and at most 48 in all. */
+        WifiScanPage: {
+            device_id: components["schemas"]["Id"];
+            fresh: boolean;
+            from: number;
+            networks: components["schemas"]["WifiNetwork"][];
+            /** @description The `from` of the page after; null on the last page. */
+            next: number | null;
+        };
     };
     responses: {
         /** @description A required header is missing, or the audit was asked for no device and no fleet, or for both (`bad_request`). Not retryable unchanged. */
@@ -1696,7 +2016,7 @@ export interface components {
         /**
          * @description The request is right and the state is not: `already_enrolled`, `wrong_fleet`, `enrolment_state`, `device_assigned`,
          *     `not_assigned`, `assignment_limit`, `device_busy`, `needs_recovery`, `not_reachable`, `not_cancellable`,
-         *     `device_revoked` (the device's credentials are revoked, and the request would act on it as live), `device_contested` (another key claimed the device's id and an Instance Admin has not decided: the request would send to the device or act through it, other than a removal, a revocation or a report of loss, or confirms an enrolment whose id is contested), `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
+         *     `device_revoked` (the device's credentials are revoked, and the request would act on it as live), `device_contested` (another key claimed the device's id and an Instance Admin has not decided: the request would send to the device or act through it, other than a removal, a revocation or a report of loss, or confirms an enrolment whose id is contested), `subscription_limit`, `subscription_ended`, `device_refused` (the device itself refused a debug request, and its reason is the message), `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
          */
         Conflict: {
             headers: {
@@ -1930,6 +2250,28 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
             503: components["responses"]["Unavailable"];
+        };
+    };
+    listEnrolments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The enrolments, oldest first. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrolmentList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
         };
     };
     getEnrolment: {
@@ -2432,6 +2774,196 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    subscribeDebugTail: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                device_id: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription, with its lease. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DebugTailSubscription"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            501: components["responses"]["NotImplemented"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    renewDebugTail: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                subscription_id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription with its new lease. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DebugTailSubscription"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    endDebugTail: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                subscription_id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription, ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DebugTailSubscription"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    readDebugTail: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Last-Event-ID"?: string;
+            };
+            path: {
+                subscription_id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event stream. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["DebugEvent"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    readDebugRing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                device_id: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DebugRingRequest"];
+            };
+        };
+        responses: {
+            /** @description One page of the ring. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DebugRingPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            501: components["responses"]["NotImplemented"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    readWifiScan: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                device_id: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WifiScanRequest"];
+            };
+        };
+        responses: {
+            /** @description One page of the scan. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WifiScanPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            501: components["responses"]["NotImplemented"];
+            503: components["responses"]["Unavailable"];
         };
     };
     listDeviceAssignmentOffers: {

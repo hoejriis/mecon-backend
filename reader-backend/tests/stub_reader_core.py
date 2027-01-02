@@ -21,7 +21,7 @@ CORE = Contract("mecon-reader-core", REPO / "contracts" / "reader-core" / "v1",
                  "age-out-events", "core-degraded", "core-recovered", "reassign-device", "device-status"),
                 lambda desc: (None, None, None, {}))
 
-# The device assignment offers (reader-core drafts 21 and 22) are published, but the facade has no port method for them until
+# The device assignment offers (reader-core drafts 22 and 23) are published, but the facade has no port method for them until
 # Issue #492. What is left out here is listed exactly: the tests fail when a listed operation, case file or action is
 # replayed, and when anything else is not.
 UNSERVED_OPS = frozenset(("listAssignmentOffers", "acceptAssignmentOffer", "declineAssignmentOffer"))

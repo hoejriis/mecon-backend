@@ -37,6 +37,38 @@ Step 3: enrolment (contracts/device-management/v1, "Enrolment and the first Comp
   and a state: ``created``; ``removal_pending`` once the device is revoked or removed and its login is to be
   deleted from the broker; ``removed`` when it is gone). A device with no ``created`` row has no login on record: the
   broker administration sweep counts it, and ``broker ensure-client`` repairs it.
+
+Step 5: a Fleet Owner's removal of a device (contracts/device-management/v1, "Lifecycle").
+- ``devices_devices.removed_at``: when the device was removed from its fleet, or NULL. A removed device is in no fleet
+  and in no answer: the principals view and every read of the module leave it out, so no principal reaches it. Its
+  row (and with it its identity, so that its node key is never enrolled again, and its assignment history) stays;
+  ``fleet_id`` then names the fleet it left, which nothing reads. A removed device's credentials are revoked at the
+  same time (``lifecycle`` is ``revoked``, or ``lost`` when it was reported lost).
+  The down step drops the column, so a removed device is then shown in the fleet it left, still ``revoked`` or
+  ``lost``: its credentials do not come back.
+- ``devices_audit.preview_id``: the preview a Fleet Owner confirmed, on the entry of a removal, a revocation or a report
+  of loss.
+
+Step 6: device assignment offers (contracts/device-management/v1, ``dm-offer``).
+- ``devices_offers``: one row per offer of a device to an account, ``aoff-<seq>``: who offered it, its state and its
+  times. A device has at most one ``pending`` row (a partial unique index). What an offer names and its expiry never
+  change, a closed offer never changes at all, and none is deleted, so an id is never used again. A pending offer whose
+  time is up reads as expired whatever its row says (``offers.state_at``).
+- ``devices_audit`` gains ``offer_id`` and ``replaced_by_offer_id`` (the newer offer that withdrew this one).
+
+Step 7: a move of a device to another fleet (contracts/device-management/v1, ``dm-move``).
+- ``devices_audit.from_fleet_id``: the fleet a moved device left, on the entry of a move and on no other (a trigger
+  refuses any other); ``fleet_id`` is the one it joined.
+
+Step 8: an offer to an email address (contracts/device-management/v1, ``dm-offer-address``).
+- ``devices_offers`` is rebuilt: an offer names exactly one of ``account_id`` and ``address`` (the normalised address), and
+  the address never changes either. The step down keeps the offers made to an account; it cannot keep one made to an
+  address, which the older schema has no place for.
+
+Step 9: ``devices_authority``, one row per device whose Deployment record the Backend has read: its ``state`` and, for a
+provisioned device, the Deployment, the authority epoch and the authority revision it said it holds, and when
+(``seen_at``). Written from the read-back of its enrolment and from its answers to ``deployment.get`` and
+``deployment.authority_update``. No row: never read.
 """
 from __future__ import annotations
 
@@ -46,6 +78,54 @@ from ..migrations import Step
 def _hex(column: str, n: int) -> str:
     """A CHECK that ``column`` is exactly ``n`` lowercase hex digits."""
     return f"(length({column}) = {n} AND NOT {column} GLOB '*[^0-9a-f]*')"
+
+
+# The parts of ``devices_offers`` that step 6 makes and step 8's rebuild of the table makes again, word for word.
+_OFFERS_INDEXES = """CREATE INDEX devices_offers_device ON devices_offers (device_id, seq);
+CREATE UNIQUE INDEX devices_offers_one_pending ON devices_offers (device_id) WHERE state = 'pending';
+"""
+_OFFERS_FIXED = """CREATE TRIGGER devices_offers_fixed BEFORE UPDATE OF seq, device_id, account_id, offered_by, created_at, expires_at
+    ON devices_offers
+BEGIN
+    SELECT RAISE(ABORT, 'offer_fixed');
+END;
+"""
+_OFFERS_FINAL = """CREATE TRIGGER devices_offers_closed BEFORE UPDATE ON devices_offers WHEN OLD.state != 'pending'
+BEGIN
+    SELECT RAISE(ABORT, 'offer_closed');
+END;
+CREATE TRIGGER devices_offers_no_delete BEFORE DELETE ON devices_offers
+BEGIN
+    SELECT RAISE(ABORT, 'offer_history');
+END;
+"""
+
+
+def _offers_table(name: str, target: str, one: str = "") -> str:
+    """``devices_offers`` as a table called ``name``, with the columns that say whom an offer is made to."""
+    return f"""CREATE TABLE {name} (
+    seq          INTEGER PRIMARY KEY,
+    device_id    TEXT    NOT NULL REFERENCES devices_devices (device_id),
+{target}
+    offered_by   TEXT    NOT NULL REFERENCES identity_accounts (account_id),
+    state        TEXT    NOT NULL DEFAULT 'pending'
+                 CHECK (state IN ('pending', 'accepted', 'declined', 'withdrawn', 'expired')),
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL CHECK (expires_at - created_at BETWEEN 300 AND 604800),
+    answered_at  INTEGER,
+    withdrawn_at INTEGER,
+{one}    CHECK ((state IN ('accepted', 'declined')) = (answered_at IS NOT NULL)),
+    CHECK ((state = 'withdrawn') = (withdrawn_at IS NOT NULL))
+);
+"""
+
+
+_OFFERS_BY_ACCOUNT = "    account_id   TEXT    NOT NULL REFERENCES identity_accounts (account_id),"
+_OFFERS_BY_EITHER = """    account_id   TEXT    REFERENCES identity_accounts (account_id),
+    address      TEXT    CHECK (length(address) BETWEEN 3 AND 254),"""
+_OFFERS_ONE_TARGET = "    CHECK ((account_id IS NULL) != (address IS NULL)),\n"
+_OFFERS_COPIED = "seq, device_id, account_id, offered_by, state, created_at, expires_at, answered_at, withdrawn_at"
+
 
 STEPS: tuple[Step, ...] = (
     Step(
@@ -379,6 +459,104 @@ CREATE TABLE devices_broker_logins (
 """,
         down="""
 DROP TABLE devices_broker_logins;
+""",
+    ),
+    Step(
+        5,
+        up="""
+ALTER TABLE devices_devices ADD COLUMN removed_at INTEGER;
+ALTER TABLE devices_audit ADD COLUMN preview_id TEXT;
+DROP VIEW devices_v_principals;
+CREATE VIEW devices_v_principals AS
+    SELECT a.account_id, a.device_id, d.fleet_id, 'assigned_user' AS principal
+      FROM devices_assignments a JOIN devices_devices d ON d.device_id = a.device_id
+      JOIN identity_accounts acc ON acc.account_id = a.account_id
+     WHERE a.ended_at IS NULL AND acc.state = 'active' AND d.removed_at IS NULL
+    UNION ALL
+    SELECT r.account_id, d.device_id, d.fleet_id, 'fleet_' || r.role
+      FROM devices_fleet_roles r JOIN devices_devices d ON d.fleet_id = r.fleet_id
+      JOIN identity_accounts acc ON acc.account_id = r.account_id
+     WHERE acc.state = 'active' AND d.removed_at IS NULL;
+""",
+        down="""
+DROP VIEW devices_v_principals;
+CREATE VIEW devices_v_principals AS
+    SELECT a.account_id, a.device_id, d.fleet_id, 'assigned_user' AS principal
+      FROM devices_assignments a JOIN devices_devices d ON d.device_id = a.device_id
+      JOIN identity_accounts acc ON acc.account_id = a.account_id
+     WHERE a.ended_at IS NULL AND acc.state = 'active'
+    UNION ALL
+    SELECT r.account_id, d.device_id, d.fleet_id, 'fleet_' || r.role
+      FROM devices_fleet_roles r JOIN devices_devices d ON d.fleet_id = r.fleet_id
+      JOIN identity_accounts acc ON acc.account_id = r.account_id
+     WHERE acc.state = 'active';
+ALTER TABLE devices_audit DROP COLUMN preview_id;
+ALTER TABLE devices_devices DROP COLUMN removed_at;
+""",
+    ),
+    Step(
+        6,
+        up="""
+""" + _offers_table("devices_offers", _OFFERS_BY_ACCOUNT) + _OFFERS_INDEXES + _OFFERS_FIXED + _OFFERS_FINAL + """ALTER TABLE devices_audit ADD COLUMN offer_id TEXT;
+ALTER TABLE devices_audit ADD COLUMN replaced_by_offer_id TEXT;
+""",
+        down="""
+ALTER TABLE devices_audit DROP COLUMN replaced_by_offer_id;
+ALTER TABLE devices_audit DROP COLUMN offer_id;
+DROP TRIGGER devices_offers_no_delete;
+DROP TRIGGER devices_offers_closed;
+DROP TRIGGER devices_offers_fixed;
+DROP INDEX devices_offers_one_pending;
+DROP INDEX devices_offers_device;
+DROP TABLE devices_offers;
+""",
+    ),
+    Step(
+        7,
+        up="""
+ALTER TABLE devices_audit ADD COLUMN from_fleet_id TEXT;
+CREATE TRIGGER devices_audit_move_names_both BEFORE INSERT ON devices_audit
+WHEN (NEW.action = 'device_moved') != (NEW.from_fleet_id IS NOT NULL)
+BEGIN
+    SELECT RAISE(ABORT, 'audit_move');
+END;
+""",
+        down="""
+DROP TRIGGER devices_audit_move_names_both;
+ALTER TABLE devices_audit DROP COLUMN from_fleet_id;
+""",
+    ),
+    Step(
+        8,
+        up=_offers_table("devices_offers_new", _OFFERS_BY_EITHER, _OFFERS_ONE_TARGET) + f"""
+INSERT INTO devices_offers_new ({_OFFERS_COPIED}) SELECT {_OFFERS_COPIED} FROM devices_offers;
+DROP TABLE devices_offers;
+ALTER TABLE devices_offers_new RENAME TO devices_offers;
+""" + _OFFERS_INDEXES + _OFFERS_FIXED.replace("account_id,", "account_id, address,") + _OFFERS_FINAL,
+        down=_offers_table("devices_offers_old", _OFFERS_BY_ACCOUNT) + f"""
+INSERT INTO devices_offers_old ({_OFFERS_COPIED}) SELECT {_OFFERS_COPIED} FROM devices_offers
+    WHERE account_id IS NOT NULL;
+DROP TABLE devices_offers;
+ALTER TABLE devices_offers_old RENAME TO devices_offers;
+""" + _OFFERS_INDEXES + _OFFERS_FIXED + _OFFERS_FINAL,
+    ),
+    Step(
+        9,
+        up=f"""
+CREATE TABLE devices_authority (
+    device_id          TEXT    PRIMARY KEY REFERENCES devices_devices (device_id),
+    state              TEXT    NOT NULL CHECK (state IN ('provisioned', 'none', 'corrupt')),
+    deployment_id      TEXT    CHECK (deployment_id IS NULL OR {_hex('deployment_id', 32)}),
+    authority_epoch    INTEGER CHECK (authority_epoch BETWEEN 1 AND 4294967295),
+    authority_revision INTEGER CHECK (authority_revision BETWEEN 1 AND 4294967295),
+    seen_at            INTEGER NOT NULL,
+    CHECK ((state = 'provisioned') = (deployment_id IS NOT NULL)
+       AND (state = 'provisioned') = (authority_epoch IS NOT NULL)
+       AND (state = 'provisioned') = (authority_revision IS NOT NULL))
+) WITHOUT ROWID;
+""",
+        down="""
+DROP TABLE devices_authority;
 """,
     ),
 )

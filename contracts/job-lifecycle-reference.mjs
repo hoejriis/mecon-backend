@@ -6,7 +6,7 @@
 import { CATALOGUE, validateCommand, newDispositions, applyResult, correlates, classify, cancellable, iso } from './device-dispatch-reference.mjs';
 
 // The job lifecycle's own version. It moves with this contract's changes, not with the device dispatch contract's.
-export const CONTRACT_VERSION = '1.0.0-draft.2';
+export const CONTRACT_VERSION = '1.0.0-draft.3';
 export const DEFAULTS = { lease_s: 30, redeliver_s: 60, read_first_s: 900, read_every_s: 300, abandon_s: 3600, ttl_s: 600 };
 export const STATES = ['accepted', 'dispatched', 'running', 'succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
 export const TERMINAL = ['succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
@@ -33,6 +33,9 @@ export const ERRORS = {
 const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 const last = (a) => a[a.length - 1];
 const err = (code) => ({ outcome: 'error', error: { code, message: ERRORS[code] } });
+
+/** The device's latest answer to the attempt is a plain `busy`: nothing ran, and it asks for a later try. */
+const askedAgain = (a) => a.dispositions.device_answered?.status === 'busy' && a.dispositions.device_answered.error === null;
 
 class Engine {
   constructor(setup) {
@@ -76,7 +79,8 @@ class Engine {
         if (j.state === 'accepted') this.setState(j, 'expired', { reason: 'expiry' });
         else this.setState(j, 'refused', { reason: 'nothing_ran', device_status: cur.dispositions.device_answered?.status });
       } else if (!undelivered && this.now >= cur.signed_s + DEFAULTS.abandon_s) {
-        this.setState(j, 'unknown', { reason: 'abandon_deadline' });
+        if (cur.in_doubt || cur.unanswered > 0 || !askedAgain(cur)) this.setState(j, 'unknown', { reason: 'abandon_deadline' });
+        else this.setState(j, 'refused', { reason: 'nothing_ran', device_status: 'busy' });
       }
     }
   }
@@ -85,7 +89,7 @@ class Engine {
     const c = this.counters;
     const a = {
       id: `att_${++c.att}`, request_id: `rq-${++c.req}`, job_number: this.nextNumber(j.device), deliveries: 0, nothing_ran: false, read_only: false,
-      dispositions: newDispositions(), signed_s: this.now, first_delivery_s: null, last_delivery_s: null, answered_s: null,
+      unanswered: 0, in_doubt: false, dispositions: newDispositions(), signed_s: this.now, first_delivery_s: null, last_delivery_s: null, answered_s: null,
     };
     a.bytes = `signed:${a.request_id}`;
     a.dispositions.signed = this.at(this.now);
@@ -98,6 +102,8 @@ class Engine {
   }
   sendAttempt(j, a) {
     a.deliveries++;
+    // An answer names the request and not the delivery: once a second one went out unanswered, no answer settles both.
+    if (++a.unanswered > 1) a.in_doubt = true;
     a.first_delivery_s ??= this.now;
     a.last_delivery_s = this.now;
     this.emit(j, a.id, 'attempt', j.command.op, a.request_id, a.job_number, a.bytes, a.deliveries);
@@ -223,7 +229,7 @@ class Engine {
     }
     if (!hit) return this.ignore();
     const { j, a, c } = hit;
-    const cls = classify(r, j.command);
+    const cls = classify(r, j.command, a.deliveries);
     if (!cls || TERMINAL.includes(j.state) || a.nothing_ran || a !== last(j.attempts)) return this.ignore();
     const k = cls.kind;
     if ((k === 'cancelled' && j.cancel_requested_s === null) || (['busy', 'replay', 'duplicate', 'job_open'].includes(k) && j.state !== 'dispatched')) return this.ignore();
@@ -239,6 +245,7 @@ class Engine {
     if (!applyResult(bound, { ...r, signed_by: j.device, request_id: a.request_id, job_number: a.job_number }, this.at(this.now)).applied) return this.ignore();
     if (c) c.device_answered = { status: r.status, error: r.error ?? null, state: r.state ?? null, outcome: r.outcome ?? null, duty_held: r.duty_held ?? false, epoch: r.epoch ?? null, at: this.at(this.now) };
     a.answered_s = this.now;
+    if (!c) a.unanswered = 0; // a control's answer settles no delivery of the attempt
     if (isEvent) j.events.push({ at: this.at(this.now), status: r.status, state: r.state ?? null, data: this.authorityOk(j) ? (r.data ?? null) : null });
     if (k === 'open') { if (j.state === 'dispatched') this.setState(j, 'running'); }
     else if (k === 'final_success') this.setState(j, 'succeeded', { reason: 'device_final', device_status: r.outcome ?? r.state });

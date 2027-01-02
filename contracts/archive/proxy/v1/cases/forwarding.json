@@ -1,0 +1,1716 @@
+{
+ "contract": "mecon-proxy/1.0.0-draft.2",
+ "synthetic": true,
+ "group": "forwarding",
+ "cases": [
+  {
+   "id": "fwd-01",
+   "title": "Cookie, authorization, origin, CSRF, cursor and idempotency headers pass unchanged and a Set-Cookie comes back unchanged",
+   "rules": [
+    "forward-headers"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "upstream",
+     "tunnel": "A/a-one",
+     "mode": {
+      "kind": "ok",
+      "status": 200,
+      "headers": {
+       "set-cookie": "session=synthetic-1; HttpOnly"
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/send-attempts",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "authorization": "Bearer <token>",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json",
+      "last-event-id": "e-12",
+      "idempotency-key": "k-1"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "response_headers": {
+       "set-cookie": "session=synthetic-1; HttpOnly"
+      },
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/send-attempts",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "authorization": "Bearer <token>",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json",
+        "last-event-id": "e-12",
+        "idempotency-key": "k-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/send-options",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.getSendOptions",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/send-options",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/local-send-reports",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json",
+      "idempotency-key": "k-2"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.reportLocalSend",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/local-send-reports",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json",
+        "idempotency-key": "k-2"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/contacts",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json",
+      "idempotency-key": "k-3"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.addContact",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/contacts",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json",
+        "idempotency-key": "k-3"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "PATCH",
+     "target": "/api/reader/v1/contacts/cnt_1",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.updateContact",
+      "upstream_saw": {
+       "method": "PATCH",
+       "path": "/api/reader/v1/contacts/cnt_1",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "DELETE",
+     "target": "/api/reader/v1/contacts/cnt_1?identity_id=idn_1",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-3"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.removeContact",
+      "upstream_saw": {
+       "method": "DELETE",
+       "path": "/api/reader/v1/contacts/cnt_1",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-3"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/channel-catalogue",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.listChannelCatalogue",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/channel-catalogue",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/channels",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json",
+      "idempotency-key": "k-3"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.addChannel",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/channels",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json",
+        "idempotency-key": "k-3"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "DELETE",
+     "target": "/api/reader/v1/channels/chn_1?identity_id=idn_1",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-3"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.leaveChannel",
+      "upstream_saw": {
+       "method": "DELETE",
+       "path": "/api/reader/v1/channels/chn_1",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-3"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/channels/chn_1/invites",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.createChannelInvite",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/channels/chn_1/invites",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/device-writes/dwr_1",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.getDeviceWrite",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/device-writes/dwr_1",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/push/key",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.getPushKey",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/push/key",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/push/subscriptions",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.listPushSubscriptions",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/push/subscriptions",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/push/subscriptions",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.createPushSubscription",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/push/subscriptions",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/reports",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.createReport",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/reports",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "DELETE",
+     "target": "/api/reader/v1/push/subscriptions/psub_1",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.deletePushSubscription",
+      "upstream_saw": {
+       "method": "DELETE",
+       "path": "/api/reader/v1/push/subscriptions/psub_1",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/push/subscriptions/psub_1/test",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.testPushSubscription",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/push/subscriptions/psub_1/test",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/push/preferences",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.getPushPreferences",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/push/preferences",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "PATCH",
+     "target": "/api/reader/v1/push/preferences",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.updatePushPreferences",
+      "upstream_saw": {
+       "method": "PATCH",
+       "path": "/api/reader/v1/push/preferences",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "PUT",
+     "target": "/api/reader/v1/push/native",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.registerNativePush",
+      "upstream_saw": {
+       "method": "PUT",
+       "path": "/api/reader/v1/push/native",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "DELETE",
+     "target": "/api/reader/v1/push/native",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.deregisterNativePush",
+      "upstream_saw": {
+       "method": "DELETE",
+       "path": "/api/reader/v1/push/native",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/diagnostics",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json",
+      "x-request-id": "123e4567-e89b-42d3-a456-426614174000"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.submitDiagnostics",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/diagnostics",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json",
+        "x-request-id": "123e4567-e89b-42d3-a456-426614174000"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/assignment-offers",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.listAssignmentOffers",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/assignment-offers",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/assignment-offers/aoff-1/accept",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-offer-1"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.acceptAssignmentOffer",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/assignment-offers/aoff-1/accept",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-offer-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/assignment-offers/aoff-2/decline",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-offer-2"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.declineAssignmentOffer",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/assignment-offers/aoff-2/decline",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-offer-2"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/coverage-sources",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.listCoverageSources",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/coverage-sources",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/coverage-sources",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-cov-createCoverageSource"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.createCoverageSource",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/coverage-sources",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-cov-createCoverageSource"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/coverage-sources/src_0123456789abcdef",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.getCoverageSource",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/coverage-sources/src_0123456789abcdef",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/coverage-sources/src_0123456789abcdef/consent",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.recordCoverageConsent",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/coverage-sources/src_0123456789abcdef/consent",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/coverage-sources/src_0123456789abcdef/consent/withdraw",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.withdrawCoverageConsent",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/coverage-sources/src_0123456789abcdef/consent/withdraw",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/coverage-sources/src_0123456789abcdef/credentials",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-cov-rotateCoverageCredential"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.rotateCoverageCredential",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/coverage-sources/src_0123456789abcdef/credentials",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-cov-rotateCoverageCredential"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/coverage-sources/src_0123456789abcdef/credentials/ccr-1/revoke",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.revokeCoverageCredential",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/coverage-sources/src_0123456789abcdef/credentials/ccr-1/revoke",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "limit-01",
+   "title": "A body over the bound is refused and not forwarded, declared or not; a body at the bound passes; so for an upload and for a header block",
+   "rules": [
+    "body-limit",
+    "header-limit"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/send-attempts",
+     "body_bytes": 16384,
+     "content_length": 16384,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.createSendAttempt",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/send-attempts",
+     "body_bytes": 16385,
+     "content_length": 16385,
+     "expect": {
+      "status": 413,
+      "code": "payload_too_large",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "route_id": "reader-api.createSendAttempt"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/send-attempts",
+     "body_bytes": 16385,
+     "chunked": true,
+     "expect": {
+      "status": 413,
+      "code": "payload_too_large",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "route_id": "reader-api.createSendAttempt",
+      "upstream_cancelled": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/send-attempts",
+     "body_bytes": 16384,
+     "chunked": true,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.createSendAttempt",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/observations",
+     "body_bytes": 262144,
+     "content_length": 262144,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "coverage-ingestion.uploadObservations",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/observations",
+     "body_bytes": 262145,
+     "content_length": 262145,
+     "expect": {
+      "status": 413,
+      "code": "payload_too_large",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "route_id": "coverage-ingestion.uploadObservations"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "pad_header_bytes": 9000,
+     "expect": {
+      "status": 431,
+      "code": "header_too_large",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 3
+      },
+      "upstream_cancelled": {
+       "A/a-one": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "limit-02",
+   "title": "Concurrent requests per Deployment are bounded, and another Deployment is not affected",
+   "rules": [
+    "concurrency-limit"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-b-1",
+     "deployment_id": "B",
+     "instance_id": "b-one",
+     "names": [
+      "site-b"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "hold",
+     "deployment": "A",
+     "n": 3
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "hold",
+     "deployment": "A",
+     "n": 4
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "expect": {
+      "status": 503,
+      "code": "overloaded",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "retry_after": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-b",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "B/b-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 1,
+       "B/b-one": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "fwd-02",
+   "title": "A request is never sent again: a loss after sending is 502 outcome unknown and a timeout is 504, and no other instance gets the request",
+   "rules": [
+    "no-retry",
+    "route-one-instance"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-2",
+     "deployment_id": "A",
+     "instance_id": "a-two",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "upstream",
+     "tunnel": "A/a-one",
+     "mode": {
+      "kind": "lost_after_send"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/send-attempts",
+     "body_bytes": 100,
+     "expect": {
+      "status": 502,
+      "code": "outcome_unknown",
+      "answered_by": "proxy",
+      "forwarded_to": "A/a-one"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 1,
+       "A/a-two": 0
+      },
+      "tunnels_live": [
+       "A/a-two"
+      ]
+     }
+    },
+    {
+     "do": "upstream",
+     "tunnel": "A/a-two",
+     "mode": {
+      "kind": "timeout"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/send-attempts",
+     "body_bytes": 100,
+     "expect": {
+      "status": 504,
+      "code": "upstream_timeout",
+      "answered_by": "proxy",
+      "forwarded_to": "A/a-two"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 1,
+       "A/a-two": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "fwd-03",
+   "title": "With no live tunnel a request is refused at once, nothing is queued, and a later registration receives nothing of it",
+   "rules": [
+    "no-queue",
+    "no-retry"
+   ],
+   "steps": [
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/observations",
+     "body_bytes": 1000,
+     "expect": {
+      "status": 503,
+      "code": "upstream_unavailable",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "retry_after": true,
+      "route_id": "coverage-ingestion.uploadObservations"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/send-attempts",
+     "body_bytes": 100,
+     "expect": {
+      "status": 503,
+      "code": "upstream_unavailable",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "retry_after": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 10
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "fwd-04",
+   "title": "The Proxy never makes up a success: an answer other than the Backend passes on is a refusal, and a Backend failure passes through as the Backend gave it",
+   "rules": [
+    "no-invented-success"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "upstream",
+     "tunnel": "A/a-one",
+     "mode": {
+      "kind": "ok",
+      "status": 503
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/observations",
+     "body_bytes": 100,
+     "expect": {
+      "status": 503,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "upstream",
+     "tunnel": "A/a-one",
+     "mode": {
+      "kind": "ok",
+      "status": 201
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/observations",
+     "body_bytes": 100,
+     "expect": {
+      "status": 201,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "drop",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/observations",
+     "body_bytes": 100,
+     "expect": {
+      "status": 503,
+      "code": "upstream_unavailable",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "retry_after": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "upload-01",
+   "title": "An upload is acknowledged only with the Backend own success; a loss or timeout after sending is reported unknown, and a retry is a new forward the uploader makes",
+   "rules": [
+    "upload-ack",
+    "no-retry",
+    "no-invented-success"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "upstream",
+     "tunnel": "A/a-one",
+     "mode": {
+      "kind": "ok",
+      "status": 201
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/observations",
+     "body_bytes": 5000,
+     "expect": {
+      "status": 201,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "coverage-ingestion.uploadObservations"
+     }
+    },
+    {
+     "do": "upstream",
+     "tunnel": "A/a-one",
+     "mode": {
+      "kind": "lost_after_send"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/observations",
+     "body_bytes": 5000,
+     "headers": {
+      "idempotency-key": "u-1"
+     },
+     "expect": {
+      "status": 502,
+      "code": "outcome_unknown",
+      "answered_by": "proxy",
+      "forwarded_to": "A/a-one"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 2
+      },
+      "tunnels_live": []
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "upstream",
+     "tunnel": "A/a-one",
+     "mode": {
+      "kind": "timeout"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/observations",
+     "body_bytes": 5000,
+     "expect": {
+      "status": 504,
+      "code": "upstream_timeout",
+      "answered_by": "proxy",
+      "forwarded_to": "A/a-one"
+     }
+    },
+    {
+     "do": "upstream",
+     "tunnel": "A/a-one",
+     "mode": {
+      "kind": "ok",
+      "status": 201
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/observations",
+     "body_bytes": 5000,
+     "headers": {
+      "idempotency-key": "u-1"
+     },
+     "expect": {
+      "status": 201,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 4
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "fwd-05",
+   "title": "The coverage compatibility route is forwarded with its x-api-key header unchanged, and the key is never logged",
+   "rules": [
+    "forward-api-key",
+    "forward-headers",
+    "log-closed"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/forward/meshmapper",
+     "body_bytes": 2000,
+     "content_length": 2000,
+     "headers": {
+      "x-api-key": "marker-apikey-3be",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "coverage-ingestion.forwardMeshMapperBatch",
+      "answered_by": "upstream",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/coverage/v1/forward/meshmapper",
+       "headers": {
+        "x-api-key": "marker-apikey-3be",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/forward/meshmapper",
+     "body_bytes": 262145,
+     "content_length": 262145,
+     "headers": {
+      "x-api-key": "marker-apikey-3be"
+     },
+     "expect": {
+      "status": 413,
+      "code": "payload_too_large",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "route_id": "coverage-ingestion.forwardMeshMapperBatch"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/coverage/v1/forward/meshmapper",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "allow": [
+       "POST"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 1
+      },
+      "log_nonempty": true,
+      "log_excludes_markers": true,
+      "storage_writes": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "persist-01",
+   "title": "Whatever is forwarded or refused, nothing durable is written and the log carries only its listed fields, with no path, query, header, cookie, credential or client address",
+   "rules": [
+    "no-persistence",
+    "log-closed"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations/marker-secret-a1e/messages?token=marker-query-7f3",
+     "headers": {
+      "cookie": "sid=marker-cookie-91c",
+      "authorization": "marker-auth-c40"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/send-attempts",
+     "body_bytes": 99999,
+     "content_length": 99999,
+     "headers": {
+      "cookie": "sid=marker-cookie-91c",
+      "authorization": "marker-auth-c40"
+     },
+     "expect": {
+      "status": 413,
+      "code": "payload_too_large",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "route_id": "reader-api.createSendAttempt"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/lookup?token=marker-query-7f3",
+     "headers": {
+      "authorization": "marker-auth-c40"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/events?token=marker-query-7f3",
+     "headers": {
+      "cookie": "sid=marker-cookie-91c"
+     },
+     "expect": {
+      "status": 200,
+      "stream": "s1",
+      "forwarded_to": "A/a-one"
+     }
+    },
+    {
+     "do": "stream_emit",
+     "stream": "s1",
+     "bytes": 100,
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "upstream",
+     "tunnel": "A/a-one",
+     "mode": {
+      "kind": "timeout"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations?token=marker-query-7f3",
+     "headers": {
+      "cookie": "sid=marker-cookie-91c"
+     },
+     "expect": {
+      "status": 504,
+      "code": "upstream_timeout",
+      "answered_by": "proxy",
+      "forwarded_to": "A/a-one"
+     }
+    },
+    {
+     "do": "drop",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "check",
+     "expect": {
+      "storage_writes": 0,
+      "log_nonempty": true,
+      "log_fields_ok": true,
+      "log_excludes_markers": true
+     }
+    }
+   ]
+  }
+ ]
+}

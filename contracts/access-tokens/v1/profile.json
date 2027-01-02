@@ -8,7 +8,7 @@
   "admin_api": "admin-api/v1",
   "settings_scopes": "settings-scopes/v1"
  },
- "session_lookup_version": "1.0.0-draft.14",
+ "session_lookup_major": "1",
  "classes": [
   {
    "class": "agent",
@@ -155,7 +155,7 @@
   },
   {
    "id": "at-agent-live",
-   "text": "An agent token's binding holds while the minting account is enabled and an Instance Admin. It opens the facade's routes in its areas, as that account; a route in another area, or a write with a `read` token, is 403 `forbidden`."
+   "text": "An agent token's binding holds while the minting account is enabled and an Instance Admin. It opens the facade's routes in its areas, as that account; a route in another area, or a write with a `read` token, is 403 `forbidden`. Each route belongs to exactly one area and no other area stands in for it, `admin` included."
   },
   {
    "id": "at-bridge-live",
@@ -203,7 +203,7 @@
   },
   {
    "id": "at-lookup-agent",
-   "text": "A facade that receives `Authorization: Bearer <token>` passes it to the session lookup with `credential_kind: agent_token` (session-lookup/v1 1.0.0-draft.14). The core answers a `Caller` with `credential: agent_token`, the token id as `session_ref` and every capability outside the token's areas `forbidden`; a device token, an unknown, expired or revoked agent token, or an agent token sent as a cookie, is `unknown`."
+   "text": "A facade that receives `Authorization: Bearer <token>` passes it to the session lookup with `credential_kind: agent_token` (session-lookup/v1, major 1). The core answers a `Caller` with `credential: agent_token`, the token id as `session_ref` and every capability outside the token's areas `forbidden`; a device token, an unknown, expired or revoked agent token, or an agent token sent as a cookie, is `unknown`."
   },
   {
    "id": "at-lookup-scope",

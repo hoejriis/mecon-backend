@@ -79,3 +79,19 @@ def open_signed_result(raw: str, node_key: str) -> dict | None:
     except ValueError:
         return None
     return obj if isinstance(obj, dict) else None
+
+
+def deployment_record(result: object) -> dict | None:
+    """The device's Deployment record from a signed result (the firmware's AUTHORITY.md, section 6.3): ``state`` alone
+    (``none`` or ``corrupt``), or ``provisioned`` with the ``deployment_id``, ``authority_epoch`` and
+    ``authority_revision`` it holds. None when the result gives no well-formed one."""
+    state = result.get("state") if isinstance(result, dict) else None
+    if state in ("none", "corrupt"):
+        return {"state": state}
+    if state != "provisioned":
+        return None
+    dep, epoch, revision = (result.get(k) for k in ("deployment_id", "authority_epoch", "authority_revision"))
+    if not isinstance(dep, str) or not HEX32.fullmatch(dep) \
+            or not all(isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 0xFFFFFFFF for n in (epoch, revision)):
+        return None
+    return {"state": state, "deployment_id": dep, "authority_epoch": epoch, "authority_revision": revision}

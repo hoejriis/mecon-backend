@@ -6,10 +6,15 @@
 // job lifetime of the settings and fleet scopes contract, the audit with ids only, and the one federated fact (an assignment).
 // The validator replays every case against it; a future implementation replays the same case files through its own adapter.
 // Synthetic: no network, no database, no device, no real clock (the world has a counter of seconds that a case advances).
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.19';
+// The major version only: the draft number is stated in device-management/v1/openapi.yaml (info.version) and nowhere else.
+export const CONTRACT_VERSION = '1';
+/** The version an answer of the reference carries on the wire, read from the document. */
+const DOCUMENT_VERSION = parse(readFileSync(new URL('./device-management/v1/openapi.yaml', import.meta.url), 'utf8')).info.version;
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -75,11 +80,11 @@ export const CANCELLABLE_PHASES = ['queued', 'offered', 'fetching', 'ready'];
 export const ENROLMENT_STATES = ['open', 'bound', 'completed', 'failed', 'cancelled', 'expired'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
 export const FEATURES = ['enrolment', 'assignment', 'firmware_update', 'health_read', 'diagnostics_read', 'log_read', 'downgrade'];
-export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost', 'console_requested', 'logtail_started', 'logtail_renewed', 'logtail_ended', 'logtail_expired', 'offer_made', 'offer_withdrawn', 'offer_accepted', 'offer_declined', 'device_id_contested', 'device_contest_kept', 'device_contest_retired', 'health_policy_changed'];
+export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost', 'console_requested', 'logtail_started', 'logtail_renewed', 'logtail_ended', 'logtail_expired', 'offer_made', 'offer_withdrawn', 'offer_accepted', 'offer_declined', 'device_id_contested', 'device_contest_kept', 'device_contest_retired', 'health_policy_changed', 'debug_started', 'debug_renewed', 'debug_ended', 'debug_expired', 'debug_ring_read', 'wifi_scan_read'];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, not_found: 404, preview_not_found: 404,
   already_enrolled: 409, wrong_fleet: 409, enrolment_state: 409, device_assigned: 409, not_assigned: 409, assignment_limit: 409,
-  device_busy: 409, needs_recovery: 409, not_reachable: 409, not_cancellable: 409, device_revoked: 409, device_contested: 409, subscription_limit: 409, subscription_ended: 409,
+  device_busy: 409, needs_recovery: 409, not_reachable: 409, not_cancellable: 409, device_revoked: 409, device_contested: 409, subscription_limit: 409, subscription_ended: 409, device_refused: 409,
   offer_answered: 409, offer_withdrawn: 409, offer_expired: 409,
   stale_preview: 409, preview_expired: 409, preview_consumed: 409, confirmation_invalid: 409, idempotency_conflict: 409,
   invalid_value: 422, user_not_in_fleet: 422, role_mismatch: 422, proof_invalid: 422, binding_invalid: 422, cable_required: 422, release_not_published: 422, release_incompatible: 422,
@@ -95,6 +100,8 @@ export const REASONS = {
   revoked: 'The device\'s credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment.',
   no_cli_run: 'The device does not list cli.run: the Console is unsupported until its firmware has the signed cli.run.',
   no_log_stream: 'The device does not list stream.logs: it has no live log to tail.',
+  no_debug_stream: 'The device does not list stream.debug: it has no debug output to tail or to read.',
+  no_wifi_scan: 'The device does not list diag.wifi.scan: it cannot scan for Wi-Fi networks.',
 };
 /** The actor of a change the contract makes by itself. It is not an account and holds no session: no request is ever made as `system`. */
 export const SYSTEM = 'system';
@@ -229,6 +236,47 @@ export const LOG_CALLERS = ['cable', 'ble', 'net', 'remote-admin', 'remote-cli',
 export const LOG_WHAT = /^[a-z0-9._-]{1,32}$/;
 /** Why a subscription ended: its caller ended it (left the page), its lease ran out, the caller lost the right, the device's credentials ended (a revocation, a report of loss or a removal), or the device moved to another fleet. */
 export const LOGTAIL_END_REASONS = ['client', 'expired', 'authority', 'revoked', 'moved'];
+
+// ---- the debug tail, the debug ring and the Wi-Fi scan: the device's own debug output and scan, to a Fleet Owner, asked as the live log is
+/** What the debug tail and the read of the ring need the device to list: the firmware's `debug` stream (the ring is its `debug.list`). The scan needs its `diag.wifi.scan`. */
+export const DEBUG_CAPABILITY = 'stream.debug';
+export const WIFI_SCAN_CAPABILITY = 'diag.wifi.scan';
+/** The lease of a debug tail, the most open at once on one device and by one caller, and the entries a tail keeps for its reader: those of the live log. */
+export const DEBUG_LEASE_S = 900;
+export const DEBUG_MAX_PER_DEVICE = 2;
+export const DEBUG_MAX_PER_CALLER = 4;
+export const DEBUG_BUFFER = 200;
+/** Why a debug tail ended: as a live log's. */
+export const DEBUG_END_REASONS = ['client', 'expired', 'authority', 'revoked', 'moved'];
+/** The audit entries of a debug tail (each names its subscription), and of a read of the ring and of a scan (each names the device and its fleet). */
+export const DEBUG_TAIL_ACTIONS = ['debug_started', 'debug_renewed', 'debug_ended', 'debug_expired'];
+export const DEBUG_READ_ACTIONS = ['debug_ring_read', 'wifi_scan_read'];
+/** The boots of the device's ring: the one running and the one before it. */
+export const DEBUG_BOOTS = ['this', 'previous'];
+/** The entries a page of the ring holds, the networks a page of a scan holds, and the most networks a scan lists: as the firmware pages them. */
+export const DEBUG_RING_PAGE = 16;
+export const WIFI_SCAN_PAGE = 16;
+export const WIFI_SCAN_MAX = 48;
+/** The authentication of a scanned network, as the firmware names it. */
+export const WIFI_AUTH = ['open', 'wep', 'wpa', 'wpa2', 'wpa3', 'wpa2-wpa3', 'enterprise'];
+/** What the device itself refuses a debug request with: the firmware's reasons. Any other reason it gives is passed as `refused`. */
+export const DEBUG_REFUSALS = ['enrolled-unsigned', 'untrusted-transport', 'bad_channel_nonce', 'refused'];
+/** The names of a ring entry's subsystem and event, and of the fields it carries: anything else is not a debug entry (or the field is removed). */
+export const DEBUG_NAME = /^[a-z][a-z0-9._-]{0,31}$/;
+export const DEBUG_FIELD = /^[a-z][a-z0-9_]{0,31}$/;
+/** The members of a ring entry the firmware's debug contract names; every other member of an entry is one of its own fields. `history` is the stream's mark, not the entry's. */
+export const DEBUG_MEMBERS = ['seq', 'up_ms', 'ts', 'sub', 'ev', 'code', 'history', 'dropped', 'cut'];
+/** A field's text: printable, at most 64 characters, so that an SSID, a BSSID, a host name or an address passes (the firmware's DEBUG contract lets them appear); a secret never does, by the leak check. */
+export const DEBUG_TEXT = /^[^\u0000-\u001f\u007f-\u009f]{1,64}$/;
+/**
+ * The debug capabilities, kept apart from the allowlist `OPERATIONS`: they are not listed in a device's capabilities (the listing is the
+ * allowlist's) and no job is made for them. Each is a Fleet Owner's alone and needs the device to list what it names. `class` is what
+ * the capability is as a right: `wifi.scan` is a write-class right because of what a scan reveals (the networks around the device).
+ */
+export const DEBUG_OPERATIONS = {
+  'debug.read': { allow: ['fleet_owner'], kind: 'stream', capability: DEBUG_CAPABILITY, class: 'read', reason: REASONS.no_debug_stream },
+  'wifi.scan': { allow: ['fleet_owner'], kind: 'stream', capability: WIFI_SCAN_CAPABILITY, class: 'write', reason: REASONS.no_wifi_scan },
+};
 
 // ---- device configuration: the key catalogue, read from the public firmware's own tables and handlers
 /** The most changes one configuration preview may carry: the firmware's `config.apply` takes at most 16 keys in one request (`GET_MAX_KEYS`). */
@@ -531,6 +579,7 @@ export function provisioningProblems(p, capabilities = [MQTT_CAPABILITY]) {
 export class Backend {
   constructor(setup) {
     this.id = setup.deployment_id;
+    this.version = setup.version ?? DOCUMENT_VERSION;
     /** This peer's instance id. A Deployment of several peers is several of these over the same world. */
     this.instance = setup.instance ?? 'peer-a';
     this.lamport = 0;
@@ -573,6 +622,8 @@ export class Backend {
     this.consoleLines = new Map();
     /** The live log subscriptions this peer serves. */
     this.tails = new Map();
+    /** The debug tails this peer serves (their ids share the numbering of the live log subscriptions). */
+    this.dtails = new Map();
     /** Audit entries owed by an end of a subscription made while the audit was down: written as soon as it is back. */
     this.owedAudit = [];
     this.ignored = 0;
@@ -1268,7 +1319,7 @@ export class Backend {
       }
     }
     const features = FEATURES.map((name) => (name === 'downgrade' && !this.features.downgrade ? { name, state: 'not_enabled', reason: REASONS.downgrade } : { name, state: 'available' }));
-    return this.ok(200, { contract: `mecon-device-management/${CONTRACT_VERSION}`, caller: { user_id: actor, is_admin: this.isAdmin(actor), owned_fleets: this.ownedFleets(actor) }, features, devices });
+    return this.ok(200, { contract: `mecon-device-management/${this.version}`, caller: { user_id: actor, is_admin: this.isAdmin(actor), owned_fleets: this.ownedFleets(actor) }, features, devices });
   }
 
   /**
@@ -1512,6 +1563,16 @@ export class Backend {
     if (!live && given !== null && given !== undefined) bad.push('the enrolee\'s read carries a nonce after the enrolment stopped being open');
     return bad;
   }
+  /** What must hold of every list of enrolments: no nonce of any, and exactly the enrolments a single read answers `actor`. */
+  enrolmentListProblems(actor, body) {
+    const bad = [];
+    const text = JSON.stringify(body);
+    for (const en of this.enrolments.values()) if (text.includes(en.nonce)) bad.push('a list of enrolments carries a binding nonce');
+    const want = [...this.enrolments.keys()].filter((id) => this.getEnrolment(actor, id).status === 200);
+    const got = body.enrolments.map((x) => x.enrolment_id);
+    if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`the enrolments of ${actor} are ${got.join(', ')}, not ${want.join(', ')}`);
+    return bad;
+  }
   /** What must hold of every list of fleets: only fleets the caller owns, each once, and no private literal. */
   fleetListProblems(actor, body) {
     const bad = [];
@@ -1627,6 +1688,13 @@ export class Backend {
     if (!en || !(en.created_by === actor || this.allowed('enrolment.read', held))) return this.fail('not_found');
     if (!held.has('enrolee')) return this.ok(200, this.enrolmentState(en));
     return this.ok(200, { ...this.enrolmentState(en), binding_nonce: this.nonceServed(en) ? en.nonce : null });
+  }
+  /** Every enrolment `getEnrolment` answers to the caller, oldest first, and no nonce in any of them, the enrolee's own included. */
+  listEnrolments(actor) {
+    if (!this.session(actor)) return this.fail('unauthenticated');
+    this.sweepJobs();
+    const readable = (en) => en.created_by === actor || this.allowed('enrolment.read', this.enrolmentHeld(actor, en));
+    return this.ok(200, { enrolments: [...this.enrolments.values()].filter(readable).map((en) => this.enrolmentState(en)) });
   }
   /**
    * The accounts of a fleet, for choosing the assignee of an enrolment or an assignment: its enabled owners and members, each as
@@ -2472,6 +2540,7 @@ export class Backend {
       const why = this.now >= t.expires_at ? 'expired' : this.tailStillOwed(t);
       if (why) { this.endTail(t, why); ended++; }
     }
+    this.sweepDebugTails();
     return { ended };
   }
   /** A Fleet Owner subscribes to the live log of a device: a lease of LOGTAIL_LEASE_S, renewable, audited. The peer that holds the device's connection serves it. */
@@ -2576,6 +2645,187 @@ export class Backend {
       passed++;
     }
     return { passed, redacted: line.redacted };
+  }
+  // ---- the debug tail, the ring and the Wi-Fi scan: the live log's rules, for the firmware's `debug` stream and its two reads
+  debugView(t) {
+    return { subscription_id: t.id, device_id: t.device, fleet_id: t.fleet, state: t.state, started_at: t.started_at, renewed_at: t.renewed_at, expires_at: t.expires_at, lease_s: DEBUG_LEASE_S, ended_reason: t.ended_reason };
+  }
+  activeDebug() { return [...this.dtails.values()].filter((t) => t.state === 'active'); }
+  /** Whether the Fleet Owner's right to a device may be used now: its credentials are accepted and its id is not contested (nothing is sent to a device that is either). */
+  debugUsable(dev) { return dev.contested !== true && this.live(dev); }
+  /** The common start of a debug request: a session, a device the caller may know of, the right, a device that may be used, a body that is valid, the capability it lists, and its connection held online by this peer. */
+  debugGate(actor, deviceId, operation, invalid = false) {
+    const o = this.open(actor, deviceId);
+    if (o.err) return o;
+    const d = DEBUG_OPERATIONS[operation];
+    if (!d.allow.some((p) => o.s.held.has(p))) return { err: this.fail('forbidden') };
+    if (!this.debugUsable(o.dev)) return { err: this.fail(this.denyCode(o.dev)) };
+    if (invalid) return { err: this.fail('invalid_value') };
+    if (!o.dev.capabilities.includes(d.capability)) return { err: this.fail('unsupported', d.reason) };
+    if (!this.holds(o.dev) || o.dev.online !== true) return { err: this.fail('not_reachable') };
+    return o;
+  }
+  /** The device's own refusal of a debug request (`debug_refuses` in the world: the reason it gave): 409 with that reason, or null when it accepts. */
+  debugRefusal(dev) {
+    if (typeof dev.debug_refuses !== 'string') return null;
+    return this.fail('device_refused', /^[a-z][a-z0-9_-]{0,47}$/.test(dev.debug_refuses) ? dev.debug_refuses : 'refused');
+  }
+  /** A subscription ends: nothing is passed to it afterwards, its stream ends with the reason, and the end is audited (by its caller when they ended it, by this peer otherwise). */
+  endDebug(t, reason) {
+    t.state = 'ended';
+    t.ended_reason = reason;
+    t.ended_at = this.now;
+    t.events.push({ id: `ev-${++this.counters.tev}`, kind: 'ended', reason, at: this.now });
+    this.tailAudit(reason !== 'client' ? this.instance : t.actor, reason === 'expired' ? 'debug_expired' : 'debug_ended', t);
+  }
+  debugStillOwed(t) {
+    if (this.session(t.actor) === null) return 'authority';
+    const dev = this.devices[t.device];
+    if (dev === undefined || !this.live(dev)) return 'revoked';
+    if (t.fleet !== dev.fleet) return 'moved';
+    if (!DEBUG_OPERATIONS['debug.read'].allow.some((p) => this.standing(t.actor, t.device).held.has(p))) return 'authority';
+    return null;
+  }
+  sweepDebugTails() {
+    for (const t of this.activeDebug()) {
+      const why = t.expires_at <= this.now ? 'expired' : this.debugStillOwed(t);
+      if (why) this.endDebug(t, why);
+    }
+  }
+  /**
+   * A ring entry as the Backend passes it, from the device's own record, which is flat as the firmware's debug contract keeps it: the named
+   * members (`seq`, `up_ms`, `ts`, `sub`, `ev`, `code`, `dropped`, `cut`; `history` is the stream's) are read as such, and every other member is
+   * one of the entry's own fields, passed under `fields` when it is a whole number, a boolean, null or a short text that holds none of the
+   * secrets, keys, message texts, packets or positions the Backend holds (else that field is removed). Nothing else the device sent is copied;
+   * a nested object (a `fields` object among them) is no field.
+   * An entry with no `seq` or `up_ms` of whole numbers, or whose `sub` or `ev` is not a short name, is no entry and is withheld (null).
+   */
+  debugEntry(raw) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    if (!Number.isInteger(raw.seq) || raw.seq < 0 || !Number.isInteger(raw.up_ms) || raw.up_ms < 0) return null;
+    if (typeof raw.sub !== 'string' || !DEBUG_NAME.test(raw.sub) || typeof raw.ev !== 'string' || !DEBUG_NAME.test(raw.ev)) return null;
+    const fields = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (DEBUG_MEMBERS.includes(k)) continue;
+      const plain = Number.isInteger(v) || typeof v === 'boolean' || v === null || (typeof v === 'string' && DEBUG_TEXT.test(v));
+      if (DEBUG_FIELD.test(k) && plain && !(v !== null && typeof v !== 'boolean' && this.leaksIn(String(v)))) fields[k] = v;
+    }
+    return { seq: raw.seq, up_ms: raw.up_ms, ts: Number.isInteger(raw.ts) && raw.ts >= 0 ? raw.ts : null, sub: raw.sub, ev: raw.ev, code: Number.isInteger(raw.code) ? raw.code : null, fields, dropped: Number.isInteger(raw.dropped) && raw.dropped >= 0 ? raw.dropped : 0, cut: raw.cut === true };
+  }
+  /** An entry goes to a tail's stream: a `history` one is the ring of this boot the device sends at the start, any other a live one. A tail keeps at most DEBUG_BUFFER entries, dropping the oldest and counting it. */
+  debugPush(t, e, history) {
+    const dev = this.devices[t.device];
+    t.events.push({ id: `ev-${++this.counters.tev}`, kind: 'line', at: this.now, seq: e.seq, up_ms: e.up_ms, ts: e.ts, sub: e.sub, ev: e.ev, code: e.code, fields: clone(e.fields), history, dropped: e.dropped, cut: e.cut });
+    t.trail.push({ at: this.now, lease_until: t.expires_at, renewed_at: t.renewed_at, owner: this.standing(t.actor, t.device).held.has('fleet_owner'), live: this.live(dev), fleet: dev.fleet === t.fleet });
+    const entries = t.events.filter((x) => x.kind === 'line');
+    if (entries.length > DEBUG_BUFFER) { t.events.splice(t.events.indexOf(entries[0]), 1); t.dropped.push(Number(entries[0].id.slice(3))); }
+  }
+  /** A Fleet Owner subscribes to the debug output of a device: a lease of DEBUG_LEASE_S, renewable, audited; the device first sends the ring of this boot (`history`), then live entries. */
+  subscribeDebugTail(actor, deviceId) {
+    const g = this.debugGate(actor, deviceId, 'debug.read');
+    if (g.err) return g.err;
+    this.sweepTails();
+    const running = this.activeDebug();
+    if (running.filter((t) => t.device === deviceId).length >= DEBUG_MAX_PER_DEVICE || running.filter((t) => t.actor === actor).length >= DEBUG_MAX_PER_CALLER) return this.fail('subscription_limit');
+    if (this.auditDown) return this.fail('unavailable');
+    const refused = this.debugRefusal(g.dev);
+    if (refused) return refused;
+    const t = { id: `tail-${++this.counters.tail}`, actor, device: deviceId, fleet: g.dev.fleet, state: 'active', started_at: this.now, renewed_at: this.now, expires_at: this.now + DEBUG_LEASE_S, ended_reason: null, events: [], dropped: [], trail: [], owner_at_start: this.standing(actor, deviceId).held.has('fleet_owner') };
+    this.dtails.set(t.id, t);
+    for (const raw of g.dev.debug_ring?.this ?? []) { const e = this.debugEntry(raw); if (e) this.debugPush(t, e, true); }
+    const audit_id = this.writeAudit(actor, 'debug_started', { device_id: deviceId, fleet_id: t.fleet, subscription_id: t.id });
+    return this.ok(201, { ...this.debugView(t), audit_id });
+  }
+  /** The creator's own debug tail, checked again as it is now: anyone else is told not_found (a live log subscription is not one). */
+  ownDebug(actor, id) {
+    if (!this.session(actor)) return { err: this.fail('unauthenticated') };
+    this.sweepTails();
+    const t = this.dtails.get(id);
+    if (t?.actor !== actor) return { err: this.fail('not_found') };
+    return { t };
+  }
+  /** A tail that ended because its caller lost the right answers what the device rule tells them now. */
+  debugLost(t) {
+    if (t.ended_reason !== 'authority' || t.state !== 'ended') return null;
+    const o = this.open(t.actor, t.device);
+    if (o.err) return o.err;
+    return DEBUG_OPERATIONS['debug.read'].allow.some((p) => o.s.held.has(p)) ? null : this.fail('forbidden');
+  }
+  renewDebugTail(actor, id) {
+    const g = this.ownDebug(actor, id);
+    if (g.err) return g.err;
+    const { t } = g;
+    const lost = this.debugLost(t);
+    if (lost) return lost;
+    if (t.state === 'ended') return this.fail('subscription_ended');
+    if (this.auditDown) return this.fail('unavailable');
+    Object.assign(t, { renewed_at: this.now, expires_at: this.now + DEBUG_LEASE_S });
+    const audit_id = this.writeAudit(actor, 'debug_renewed', { device_id: t.device, fleet_id: t.fleet, subscription_id: t.id });
+    return this.ok(200, { ...this.debugView(t), audit_id });
+  }
+  endDebugTail(actor, id) {
+    const g = this.ownDebug(actor, id);
+    if (g.err) return g.err;
+    if (g.t.state === 'active') this.endDebug(g.t, 'client');
+    return this.ok(200, this.debugView(g.t));
+  }
+  /** The stream: the events after `after` (the Last-Event-ID), entries and the end, with one gap event first when the buffer dropped entries after it. */
+  readDebugTail(actor, id, { after } = {}) {
+    const g = this.ownDebug(actor, id);
+    if (g.err) return g.err;
+    const { t } = g;
+    const lost = this.debugLost(t);
+    if (lost) return lost;
+    const from = typeof after === 'string' && /^ev-[0-9]+$/.test(after) ? Number(after.slice(3)) : 0;
+    const events = t.events.filter((e) => from < Number(e.id.slice(3))).map((e) => clone(e));
+    const missed = t.dropped.filter((n) => from < n);
+    if (missed.length > 0) events.unshift({ kind: 'gap', id: `ev-${Math.max(...missed)}`, at: this.now, dropped: missed.length });
+    return this.ok(200, { ...this.debugView(t), events });
+  }
+  /** A debug entry of a device, from the ring it sends live: it reaches the tails of that device whose caller still holds the right and whose lease runs. */
+  deviceDebug(deviceId, raw) {
+    const dev = this.devices[deviceId];
+    if (dev === undefined || !this.live(dev)) return { passed: 0, withheld: 'revoked' };
+    this.sweepTails();
+    const entry = this.debugEntry(raw);
+    if (!entry) return { passed: 0, withheld: 'not_a_debug_entry' };
+    const to = this.activeDebug().filter((t) => t.device === deviceId);
+    for (const t of to) this.debugPush(t, entry, false);
+    return { passed: to.length };
+  }
+  /** One page of the ring of a boot, as the device gives it, with `next` (the `from` of the page after, null on the last). The read is audited, and refused with the audit down. */
+  readDebugRing(actor, deviceId, body) {
+    const g = this.debugGate(actor, deviceId, 'debug.read', body === null || typeof body !== 'object' || !DEBUG_BOOTS.includes(body.boot) || !Number.isInteger(body.from) || body.from < 0);
+    if (g.err) return g.err;
+    if (this.auditDown) return this.fail('unavailable');
+    const refused = this.debugRefusal(g.dev);
+    if (refused) return refused;
+    const ring = (g.dev.debug_ring?.[body.boot] ?? []).map((raw) => this.debugEntry(raw)).filter((e) => e !== null);
+    const next = body.from + DEBUG_RING_PAGE < ring.length ? body.from + DEBUG_RING_PAGE : null;
+    this.writeAudit(actor, 'debug_ring_read', { device_id: deviceId, fleet_id: g.dev.fleet });
+    return this.ok(200, { device_id: deviceId, boot: body.boot, from: body.from, entries: ring.slice(body.from, body.from + DEBUG_RING_PAGE), next });
+  }
+  /** A network as the Backend passes it from the device's scan: the firmware's six members, each of its own type; one that is not of them is no network. */
+  wifiNetwork(raw) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const ok = typeof raw.ssid === 'string' && raw.ssid.length <= 32 && !/[\u0000-\u001f\u007f-\u009f]/.test(raw.ssid)
+      && typeof raw.bssid === 'string' && /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(raw.bssid)
+      && Number.isInteger(raw.channel) && raw.channel >= 1 && raw.channel <= 233 && Number.isInteger(raw.rssi) && raw.rssi >= -127 && raw.rssi <= 0
+      && WIFI_AUTH.includes(raw.auth) && (raw.profile === null || (Number.isInteger(raw.profile) && raw.profile >= 0));
+    return ok ? { ssid: raw.ssid, bssid: raw.bssid, channel: raw.channel, rssi: raw.rssi, auth: raw.auth, profile: raw.profile } : null;
+  }
+  /** One page of the device's Wi-Fi scan, strongest first and at most WIFI_SCAN_MAX networks in all, with `next`. A fresh scan is the device's newer one (`wifi_scan_fresh`) when it has one. The read is audited, and refused with the audit down. */
+  readWifiScan(actor, deviceId, body) {
+    const g = this.debugGate(actor, deviceId, 'wifi.scan', body === null || typeof body !== 'object' || typeof body.fresh !== 'boolean' || !Number.isInteger(body.from) || body.from < 0);
+    if (g.err) return g.err;
+    if (this.auditDown) return this.fail('unavailable');
+    const refused = this.debugRefusal(g.dev);
+    if (refused) return refused;
+    const seen = (body.fresh ? g.dev.wifi_scan_fresh ?? g.dev.wifi_scan : g.dev.wifi_scan) ?? [];
+    const nets = seen.map((raw) => this.wifiNetwork(raw)).filter((n) => n !== null).sort((a, b) => b.rssi - a.rssi || (a.bssid < b.bssid ? -1 : 1)).slice(0, WIFI_SCAN_MAX);
+    const next = body.from + WIFI_SCAN_PAGE < nets.length ? body.from + WIFI_SCAN_PAGE : null;
+    this.writeAudit(actor, 'wifi_scan_read', { device_id: deviceId, fleet_id: g.dev.fleet });
+    return this.ok(200, { device_id: deviceId, fresh: body.fresh, from: body.from, networks: nets.slice(body.from, body.from + WIFI_SCAN_PAGE), next });
   }
   /** What must hold of every answer of the Console and the live log: none of the secrets, keys, message texts, packets or positions the Backend holds. */
   answerProblems(name, body) {
@@ -2686,7 +2936,7 @@ export class Backend {
       for (const j of this.jobs.filter((x) => x.device_id === id && x.operation === 'firmware.update' && x.state === 'succeeded')) if (d.firmware !== j.update.to_version && !this.jobs.some((y) => y.device_id === id && y.operation === 'firmware.update' && y.state === 'succeeded' && y.created_at > j.created_at)) bad.push(`device ${id} did not confirm the version of its succeeded update`);
     }
     bad.push(...this.lifecycleProblems());
-    bad.push(...this.consoleProblems(), ...this.tailProblems(), ...this.offerProblems());
+    bad.push(...this.consoleProblems(), ...this.tailProblems(), ...this.debugProblems(), ...this.offerProblems());
     return bad;
   }
   /**
@@ -2737,7 +2987,33 @@ export class Backend {
     const text = JSON.stringify(tails.map((t) => t.events));
     for (const s of this.privateLiterals()) if (text.includes(s)) bad.push('a key, a secret, a location, a packet or a message text of a device is in a live log');
     for (const t of tails) for (const e of t.events) if (typeof e.line?.what === 'string' && this.leaksIn(e.line.what)) bad.push(`subscription ${t.id} was passed a secret the Backend holds`);
-    for (const e of this.audit) if ((e.subscription_id !== undefined) !== e.action.startsWith('logtail_')) bad.push(`audit entry ${e.id} names a subscription without being one's, or is one's that names none`);
+    for (const e of this.audit) if ((e.subscription_id !== undefined) !== (e.action.startsWith('logtail_') || DEBUG_TAIL_ACTIONS.includes(e.action))) bad.push(`audit entry ${e.id} names a subscription without being one's, or is one's that names none`);
+    return bad;
+  }
+  /**
+   * What must hold of every debug tail, as of a live log's: a lease never longer than DEBUG_LEASE_S; every entry passed while the lease
+   * ran, to a caller who held `fleet_owner` toward a live device of the tail's fleet; nothing after its end; within the bounds per
+   * device and per caller and the buffer; made by a Fleet Owner; and with none of the secrets, keys, message texts, packets or positions the Backend holds.
+   */
+  debugProblems() {
+    const bad = [];
+    const tails = [...this.dtails.values()];
+    for (const t of tails) {
+      if (t.expires_at - t.renewed_at > DEBUG_LEASE_S || t.renewed_at < t.started_at) bad.push(`debug tail ${t.id} has a lease longer than ${DEBUG_LEASE_S} seconds`);
+      if (!t.owner_at_start) bad.push(`debug tail ${t.id} was made by a caller who is not a Fleet Owner of the device`);
+      for (const x of t.trail) if (!(x.at < x.lease_until && x.lease_until - x.renewed_at <= DEBUG_LEASE_S && x.owner && x.live && x.fleet)) bad.push(`debug tail ${t.id} was passed an entry outside its lease, to a caller without the right, or of a device not live in its fleet`);
+      const endAt = t.events.findIndex((e) => e.kind === 'ended');
+      if ((endAt >= 0) !== (t.state === 'ended') || (endAt >= 0 && endAt !== t.events.length - 1)) bad.push(`debug tail ${t.id} is ${t.state} and its stream disagrees, or goes on after its end`);
+      if (t.events.filter((e) => e.kind === 'line').length > DEBUG_BUFFER) bad.push(`debug tail ${t.id} keeps more entries than its buffer`);
+    }
+    const running = tails.filter((t) => t.state === 'active');
+    for (const t of running) {
+      if (running.filter((x) => x.device === t.device).length > DEBUG_MAX_PER_DEVICE) bad.push(`device ${t.device} has more debug tails than the bound`);
+      if (running.filter((x) => x.actor === t.actor).length > DEBUG_MAX_PER_CALLER) bad.push(`${t.actor} has more debug tails than the bound`);
+    }
+    const text = JSON.stringify(tails.map((t) => t.events));
+    for (const s of this.privateLiterals()) if (text.includes(s)) bad.push('a key, a secret, a location, a packet or a message text of a device is in a debug tail');
+    for (const t of tails) for (const e of t.events) for (const v of Object.values(e.fields ?? {})) if (v !== null && typeof v !== 'boolean' && this.leaksIn(String(v))) bad.push(`debug tail ${t.id} was passed a secret the Backend holds`);
     return bad;
   }
   /**

@@ -7,13 +7,14 @@
 // draft 15 Backend, which a client that gates on the capability still works against. The model has a clock: an offer
 // is expired once now >= expires_at, whether or not a sweep (`expire-offers`) has run. A device has at most one
 // pending offer (the offering half withdraws the older when it makes a newer one), and an accept of a device another
-// account holds is refused with device_assigned. An accept checks the rules of an assignment again (draft 30): the
+// account holds is refused with device_assigned. An accept checks the rules of an assignment again (draft 31): the
 // caller is still in the device's fleet, holds fewer than five devices, and no update is open on the device. The refusals are checked in the order of the contract text.
 // Rule ids (docs/READER_API_CONTRACT.md, "Device assignment offers"): offer-own, offer-authority, offer-idempotent,
 // offer-held, offer-recheck, offer-effect, offer-closed, offer-order, offer-capability.
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.30';
+// The major version only: the draft number is stated in reader-api/v1/openapi.yaml (info.version) and nowhere else.
+export const CONTRACT_VERSION = 'mecon-reader-api/1';
 /** The operations that change something: they need a valid CSRF token and the Reader's own origin. */
 export const OFFER_WRITE_OPERATIONS = ['acceptAssignmentOffer', 'declineAssignmentOffer'];
 export const OFFER_OPERATIONS = ['listAssignmentOffers', ...OFFER_WRITE_OPERATIONS];

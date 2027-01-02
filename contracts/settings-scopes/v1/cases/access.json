@@ -1,5 +1,5 @@
 {
- "contract": "mecon-settings-scopes/1.0.0-draft.1",
+ "contract": "mecon-settings-scopes/1.0.0-draft.2",
  "synthetic": true,
  "group": "access",
  "cases": [
@@ -578,7 +578,7 @@
         "value": 30
        },
        "retention.observations_days": {
-        "value": 365
+        "value": 90
        }
       }
      }

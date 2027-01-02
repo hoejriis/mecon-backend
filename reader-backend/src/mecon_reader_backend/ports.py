@@ -432,6 +432,15 @@ class ReceptionStore(Protocol):
 # ---- access tokens (contracts/access-tokens/v1) ----
 
 @runtime_checkable
+class OperatorReadsCore(Protocol):
+    """The core's five reads for an operator's tool (`operator_reads.ROUTES`), for a browser session or an agent token."""
+
+    async def read(self, op: str, caller: Caller, args: dict[str, str]) -> dict[str, Any]:
+        """The answer of `op` as its contract writes it. A refusal raises CoreError: `session_ended`, `forbidden`,
+        `not_found`, `rate_limited` (with `retry_after_s`) or `core_unavailable`."""
+        ...
+
+
 class TokenCore(Protocol):
     """The core's three access-token operations, which the facade calls for a browser session only.
 
@@ -510,3 +519,16 @@ class NativePushCore(Protocol):
     async def register(self, caller: Caller, body: dict[str, Any]) -> NativePushResult: ...
 
     async def deregister(self, caller: Caller, body: dict[str, Any]) -> NativePushResult: ...
+
+
+# ---- the core's last log events (contracts/admin-api/v1, readEvents) ----
+
+@runtime_checkable
+class EventCore(Protocol):
+    """The core's last log events. Raises CoreError `session_ended` (401), `forbidden` (403: not an Instance Admin now, or
+    a token that names a fleet), `rate_limited` (429) or `core_unavailable`."""
+
+    async def read_events(self, caller: Caller, *, since: float | None, device: str | None, request_id: str | None,
+                          limit: int) -> dict[str, Any]:
+        """`{started_at, held_from, through, events}`: the oldest `limit` matching events after `since`, oldest first."""
+        ...

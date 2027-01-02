@@ -2,7 +2,7 @@
 
 The one shared rule for who may read and who may write the settings of each scope: a user, an installation, a device connected directly to the Reader, a fleet, the Deployment and an infrastructure node. It also states how a change is previewed and applied, how a destructive change is confirmed, how a secret is written and never read, how invitations and owner operations are scoped, what is audited and how a client discovers what it may do. It is the fleet-and-admin contract beside the [Reader API](../../reader-api/v1/openapi.yaml), which remains the Device User's contract.
 
-**Draft, interface only; target, not built.** No Backend implements any of it. The cases are synthetic and run against a reference model of the authorization, preview and apply rules, never a real Backend, device or database. Version `1.0.0-draft.1`. The ids in the cases are made up.
+**Draft, interface only; target, not built.** No Backend implements any of it. The cases are synthetic and run against a reference model of the authorization, preview and apply rules, never a real Backend, device or database. Version `1.0.0-draft.2`. The ids in the cases are made up.
 
 It grants no permission the [roles and permissions](../../../docs/ROLES_AND_PERMISSIONS.md) and [access model](../../../docs/ACCESS_MODEL.md) documents do not grant. The catalogue below is their reading, key by key, and the cases assert each refusal it implies: an outsider, a Device User writing a fleet's settings, the owner of another fleet, an Instance Admin who does not own the fleet, a field outside the allowlist, a secret read back, an apply of a stale preview, a destructive change without its confirmation and a field the device does not support.
 
@@ -35,14 +35,14 @@ It grants no permission the [roles and permissions](../../../docs/ROLES_AND_PERM
 | `cases/access.json` | 12 cases: who reads which scope, who is refused and how. |
 | `cases/write.json` | 7 cases: direct writes, versions, resets, validation, the allowlist. |
 | `cases/device.json` | 20 cases: the personal and managed fields of a device, preview and apply, a stale preview, expiry, idempotency, the unsupported state. |
-| `cases/confirm.json` | 7 cases: destructive changes, retention, sharing, backup, the confirmation token. |
+| `cases/confirm.json` | 8 cases: destructive changes, retention, sharing, backup, the confirmation token. |
 | `cases/secrets.json` | 8 cases: provisioning, status, the refused read-back, devices, infrastructure. |
 | `cases/people.json` | 19 cases: scoped invitations, co-owners, the last owner, transfers, self grants. |
 | `cases/audit.json` | 5 cases: what is audited, who reads it, an audit that is down. |
 | `cases/discovery.json` | 4 cases: capability discovery. |
 | `cases/peers.json` | 6 cases: two peers, a put received from the other, concurrent writes and the conflict entry, the peer that owns a device job. |
 
-88 cases in all, in 9 files. `npm test` in `contracts/` replays every one against `settings-scopes-reference.mjs`. `node scripts/gen-settings-scopes.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-settings-scopes.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
+89 cases in all, in 9 files. `npm test` in `contracts/` replays every one against `settings-scopes-reference.mjs`. `node scripts/gen-settings-scopes.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-settings-scopes.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
 
 ## Terms
 
@@ -237,7 +237,7 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 - `ss-owner-confirm`: An owner removal and a transfer are previewed first (`dry_run`), which names the owners before and after and a token, and executed with the preview and the token. An execution without a preview is 409 `preview_required`; a preview of another operation, fleet or arguments is not the preview (404 `preview_not_found`); a fleet that changed since is 409 `stale_preview`.
 - `ss-transfer`: A transfer is by an owner of the fleet or an Instance Admin. The new owner is an existing, enabled account that is not an owner, the one replaced is an owner, and the fleet is never left without one.
 - `ss-no-self-grant`: No one gives themselves ownership of a fleet by this contract: an Instance Admin who does not own the fleet and names themselves as the new owner is 403 `self_grant`.
-- `ss-retention-fixed`: The retention of a disabled account's data is fixed by the architecture decisions and is shown, read-only. Retention by data class is an Instance Admin's setting, and lowering one is confirmed.
+- `ss-retention-fixed`: The retention of a disabled account's data is fixed by the architecture decisions and is shown, read-only. Retention by data class is an Instance Admin's setting, and lowering one is confirmed. Until one is set, observations are kept 90 days and coverage 365.
 - `ss-peer-receive`: A `setting` put received from another peer through federation changes the state of its subject on the receiving peer exactly as a local write does: the subject revision rises, so a preview made there before it is refused at apply as `stale_preview`. A put that is received again changes nothing. A received put that carries a secret state carries no secret.
 - `ss-version-peers`: Every federated `setting` put carries `based_on`, the federation stamp of the version of the setting its writer saw (null when there was none), and its own stamp, `<lamport>@<instance id>`. The later stamp wins, and an equal lamport goes to the higher instance id; the losing value stays in the federation log. `expected_version` can be checked only against what a peer holds, so two writes made at two peers that are not in contact can both pass and both be answered 200: this is a residual risk of federation, which keeps one of them and loses the other, and it is not hidden (`ss-conflict-visible`).
 - `ss-conflict-visible`: A peer that receives a put whose `based_on` is older than the stamp it already holds for that setting (or null while it holds one) writes a `setting_conflict` audit entry: the key name, the stamp received and the stamp held, and the id of the peer the put came from, never a value. It is read by whoever may read the audit of that subject, and the later stamp still decides the value.
@@ -274,7 +274,7 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 ## Not established
 
 - Anything about a real Backend, a real database, a real device or a real clock: the reference has none of them. A device acknowledgement is a step of a case.
-- The numeric values: the preview and invitation lifetimes, the retention defaults (365 days, a placeholder), the lowest value of a retention (1 day, a placeholder with no highest) and the backup interval limits are draft values, not decisions.
+- The numeric values: the preview and invitation lifetimes, the default of the coverage retention (365 days, a placeholder), the lowest value of a retention (1 day, a placeholder with no highest) and the backup interval limits are draft values, not decisions.
 - The catalogue is the settings the design documents name. A setting they do not name is not in it, and the keys of a fleet's template, Wi-Fi library, broker profiles, alert thresholds and outage synchronization are not yet fields.
 - The sign-in flow that accepts a Deployment invitation, the creation of a fleet, the disabling of an account and the granting of any role other than the two invitations (all in the Admin API contract, `admin-api/v1`).
 - Application of a fleet's defaults to its devices and every device action (Device Management API).
@@ -297,7 +297,8 @@ The owner's answers, quoted, and one placement decision of the coder, marked as 
 | May a Fleet Owner start the invitation of a person who has no account yet? | "Yes, directly" | the owner | A Fleet Owner invites a person who has no account straight into their own fleet, by a fleet-scoped invitation that grants that fleet role and never an instance role. Not into another fleet; a co-owner is still an existing account. |
 | May a user read the audit of their own user and installation settings? | "Not in version 1" | the owner | As drafted: the entries are written and nobody reads them. |
 | Which device fields may an ordinary Device User change on the device they hold the connection to? | "Display, sound, Bluetooth" | the owner | As drafted: display brightness, sound and Bluetooth discoverability; every other device field is a Fleet Owner's. |
-| What are the default, the lowest and the highest retention of each data class? | "Keep placeholders" | the owner | As drafted: 365 days, a lowest of 1 day and no highest, as reference values. |
+| What are the default, the lowest and the highest retention of each data class? | "Keep placeholders" | the owner | As drafted: 365 days, a lowest of 1 day and no highest, as reference values. The default of the observation retention was replaced on 2026-12-29 (`dd-retention-observations-default`). |
+| Until an administrator sets a value, which window applies to observations? | "Keep 90 days" | the owner | The default of `retention.observations_days` is 90 days, the window the capture and processing services already keep. The default of `retention.coverage_days` stays 365. |
 | Who may grant the Instance Admin role, and through which route? | "No route in this contract grants the Instance Admin role" | the coder, not the owner | A placement decision of the coder, not an answer of the owner: an invitation never grants `instance_admin` (`ss-invite-roles`), and granting it belongs to the Admin API contract, where its confirmation and audit are stated with the rest of account lifecycle. |
 
 ## How an implementation replays the cases

@@ -31,6 +31,9 @@ from dataclasses import dataclass
 from typing import Protocol
 
 
+BACKEND = "backend"  # the Backend's own caller id; an account id is ``acc_<hex>`` and never this
+
+
 class Clock(Protocol):
     def __call__(self) -> int: ...
 
@@ -78,7 +81,9 @@ class Verifier(Protocol):
         """A ``resp`` or ``ev`` envelope as the broker delivered it, opened: the device dispatch result it carries
         (``result.schema.json``), with ``signed_by`` set to ``device`` only when the envelope's signature verifies
         against that device's own key. None for anything that does not verify or does not parse. An event's result
-        keeps the envelope's ``epoch`` and ``seq`` when it has them (the broker's duplicate rule reads them)."""
+        keeps the envelope's ``epoch`` and ``seq`` when it has them (the broker's duplicate rule reads them). ``boot`` is
+        the boot counter the answer was signed under, and the answer to a ``hello`` has ``hello`` set to True and no job
+        number (``returns``)."""
         ...
 
 

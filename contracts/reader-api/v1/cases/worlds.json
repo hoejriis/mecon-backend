@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.30",
+  "contract": "mecon-reader-api/1",
   "synthetic": true,
   "worlds": {
     "two-fleets": {
@@ -1225,7 +1225,7 @@
       ]
     },
     "assignment-offers": {
-      "description": "Device assignment offers (draft 16). The `north` fleet is owned by Olga, who has offered five Companions of it: three to Pia, one to Quinn and one to Rosa, all ordinary members of `north`. `north_companion_4` is already assigned to Quinn, so Pia's offer of it is refused with `device_assigned`. `north_companion_1` carries the identity `pia_radio_id`, which is linked to no account until the device is assigned; the other Companions carry none. Rosa, also a member of `north`, holds five Companions, as many as an account may, and has an offer of a sixth (draft 30). The clock starts at `now`, 2030-01-01T00:00:00Z. Every offer in `offers` starts `pending`, made at its `created_at` (Pia's second offer newest, her offer of Quinn's Companion oldest) and open until 2030-01-08T00:00:00Z; an offer is expired once the clock reaches its `expires_at` (no case pins a lifetime). A device has at most one pending offer. Each case starts from a fresh copy with the capability on. `advance-clock` moves the clock forward with no sweep; `expire-offers` is a sweep that ends every pending offer; `withdraw-offer` is the offerer withdrawing one; `lose-assign-right` takes a fleet from its owner, so they hold `device.assign` on none of its devices. Every name, key prefix and address is made up.",
+      "description": "Device assignment offers (draft 16). The `north` fleet is owned by Olga, who has offered five Companions of it: three to Pia, one to Quinn and one to Rosa, all ordinary members of `north`. `north_companion_4` is already assigned to Quinn, so Pia's offer of it is refused with `device_assigned`. `north_companion_1` carries the identity `pia_radio_id`, which is linked to no account until the device is assigned; the other Companions carry none. Rosa, also a member of `north`, holds five Companions, as many as an account may, and has an offer of a sixth (draft 31). The clock starts at `now`, 2030-01-01T00:00:00Z. Every offer in `offers` starts `pending`, made at its `created_at` (Pia's second offer newest, her offer of Quinn's Companion oldest) and open until 2030-01-08T00:00:00Z; an offer is expired once the clock reaches its `expires_at` (no case pins a lifetime). A device has at most one pending offer. Each case starts from a fresh copy with the capability on. `advance-clock` moves the clock forward with no sweep; `expire-offers` is a sweep that ends every pending offer; `withdraw-offer` is the offerer withdrawing one; `lose-assign-right` takes a fleet from its owner, so they hold `device.assign` on none of its devices. Every name, key prefix and address is made up.",
       "fleets": [
         "north",
         "south"

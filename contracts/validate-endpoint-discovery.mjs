@@ -9,8 +9,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+import { parse } from 'yaml';
 import { FakeWorld, FakeClient, PARAMS, ROUTES, SIGNATURE_PATTERN, PIN_PATTERN, KIND_RANK, WEB_KINDS, DEFINITE_REFUSALS, CONTRACT_VERSION, INVITATION, parseInvitation, typedUrl, scanQr, qrPayload, sign, pub, signCatalogue, deploymentIdOf } from './endpoint-discovery-reference.mjs';
 import { subset } from './validate-broker.mjs';
+import { MAJOR_ONLY, majorOf } from './validate-common.mjs';
 import { SEED_PREFIX, publicKeyOf, jcsOf, verifyText, spkiOf, isP256Spki } from './endpoint-discovery-wire.mjs';
 import { createHash } from 'node:crypto';
 
@@ -245,12 +247,14 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   if (JSON.stringify(profile.web_preference) !== JSON.stringify(WEB_KINDS)) fail('profile.json web_preference differs from the reference');
   if (JSON.stringify(profile.preference) !== JSON.stringify(Object.keys(KIND_RANK))) fail('profile.json preference differs from the reference order');
   for (const r of profile.routes) if (!profile.client_routes.some((p) => r.path.startsWith(p))) fail(`route ${r.id} is outside client_routes`);
-  for (const key of ['reader_api', 'session_lookup', 'reader_core', 'proxy']) {
+  for (const key of ['reader_api', 'session_lookup', 'reader_core']) {
     const [name, ver] = profile.builds_on[key].split('/');
-    const dirName = { reader_api: 'reader-api', session_lookup: 'session-lookup', reader_core: 'reader-core', proxy: 'proxy' }[key];
-    const file = key === 'proxy' ? join('proxy/v1/contract.json') : join(dirName, 'v1/openapi.yaml');
+    const dirName = { reader_api: 'reader-api', session_lookup: 'session-lookup', reader_core: 'reader-core' }[key];
+    const file = join(dirName, 'v1/openapi.yaml');
     const text = readFileSync(file, 'utf8');
-    if (!text.includes(ver) || !name.startsWith('mecon-')) fail(`builds_on.${key} names ${profile.builds_on[key]}, which ${file} does not carry`);
+    // A contract of MAJOR_ONLY is pinned by major version (its draft number is read from its document), another by full version.
+    const carried = MAJOR_ONLY.has(name) ? ver === majorOf(parse(text).info.version) : text.includes(ver);
+    if (!carried || !name.startsWith('mecon-')) fail(`builds_on.${key} names ${profile.builds_on[key]}, which ${file} does not carry`);
   }
   if (profile.wire.signature.pattern !== SIGNATURE_PATTERN.source || profile.wire.pin.pattern !== PIN_PATTERN.source || profile.wire.public_key.pattern !== '^[A-Za-z0-9_-]{43}$') fail('profile.json wire patterns differ from the reference');
   ok('profile.json parameters, routes and the versions it builds on');

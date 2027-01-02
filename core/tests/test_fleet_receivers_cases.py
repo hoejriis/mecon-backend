@@ -20,6 +20,7 @@ from mecon_core import fleet_receivers
 from mecon_core.app import create_app
 from mecon_core.config import ConfigError, FleetReceiversConfig
 from mecon_core.db import transaction
+from mecon_core.devices import store as devices_store
 from mecon_core.errors import StartRefused
 from mecon_core.service import Core
 
@@ -213,6 +214,25 @@ def test_a_revoked_device_stays_fleeted(tmp_path):
         with TestClient(create_app(w.core, close_on_shutdown=False)) as client:
             body = request(client, w, {}, {}).json()
         assert w.keys["other_rx"].lower() in body["fleeted"]
+    finally:
+        w.c.close()
+        w.core.close()
+
+
+def test_a_removed_device_leaves_own_and_stays_fleeted(tmp_path):
+    """It is nobody's receiver any more, but its hearings must not count as a fleet-less receiver's."""
+    w = World(tmp_path)
+    try:
+        with TestClient(create_app(w.core, close_on_shutdown=False)) as client:
+            before = request(client, w, {}, {}).json()
+            key = before["own"][0]
+            device_id, = w.c.execute("SELECT device_id FROM devices_identities WHERE node_key = ?", (key,)).fetchone()
+            with transaction(w.c):
+                devices_store.end_credentials(w.c, device_id, "remove", T0 + 1, "test")
+            after = request(client, w, {}, {}).json()
+        assert after["own"] == [k for k in before["own"] if k != key]
+        assert after["fleeted"] == before["fleeted"]
+        assert after["version"] != before["version"]
     finally:
         w.c.close()
         w.core.close()

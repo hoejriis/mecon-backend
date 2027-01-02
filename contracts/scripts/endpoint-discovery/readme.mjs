@@ -14,7 +14,7 @@ The versioned interface for how a Reader, the web Reader and a future native app
 
 **Draft, implemented in part, not deployed.** The public core signs and serves the catalogue and the identity answer and issues and accepts grants for the session exchange; the Reader API facade serves the catalogue and identity routes and the two exchange routes; the web Reader verifies the catalogue, probes identities, chooses an endpoint and hands over between origins. Not built: the Proxy, a native client, the full form of the \`Mecon-Invite\` header for a bootstrap fetch and a convergence marker from federation (so no instance is ever stale). The cases here are synthetic and run against a fake client and fake Backends of a made-up world, never a real one. Every name in the fixtures uses a reserved example domain or a documentation or private address, and every key in the cases is a label for a stand-in signature; the real Ed25519 vectors are in \`fixtures/wire.json\`. Where the web Reader cannot do something a native app can, this document says so ([browser constraints](#what-a-browser-can-and-cannot-do)); the choices made, three by the owner and four by the contract's author, are under [decided](#decided-2026-12-02) and none is open.
 
-It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/openapi.yaml), [session lookup](../../session-lookup/v1/openapi.yaml), [Reader core](../../reader-core/v1/openapi.yaml) and the [Proxy](../../proxy/v1/README.md): see [what stays unchanged](#what-the-existing-contracts-keep).
+It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/openapi.yaml), [session lookup](../../session-lookup/v1/openapi.yaml), [Reader core](../../reader-core/v1/openapi.yaml) and the [Proxy](../../archive/proxy/v1/README.md): see [what stays unchanged](#what-the-existing-contracts-keep).
 
 | File | What it is |
 | --- | --- |
@@ -185,6 +185,8 @@ An event cursor belongs to the user and the instance, not the origin. The client
 - **The shared rule.** What the peers do about an attempt that more than one of them has accepted, and about a partition, is the [cross-peer sends](../../cross-peer-sends/v1/README.md) contract. It changes none of the client rules above.
 
 ## What the existing contracts keep
+
+The versions this contract builds on are \`builds_on\` in \`profile.json\`. The Reader API, the session lookup and reader-core are pinned there by major version (\`${P.builds_on.reader_api}\`, \`${P.builds_on.session_lookup}\`, \`${P.builds_on.reader_core}\`); the draft number of each is read from \`info.version\` in \`../../reader-api/v1/openapi.yaml\`.
 
 ${['reader_api', 'session_lookup', 'reader_core', 'internal_routes'].map((k) => `- **${k.replace('_', ' ').replace('_', '-')}.** ${P.unchanged[k]}`).join('\n')}
 

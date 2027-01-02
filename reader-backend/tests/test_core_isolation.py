@@ -44,6 +44,9 @@ interop_driver = pytest.importorskip("interop_driver")
 CALLERS = ("root", "nora", "sam", "bram", "alice", "dora", "carol", "stella")
 HOLDS = {"alice": {"a", "r"}, "carol": {"c"}}
 HEADERS = {"Origin": SAME_ORIGIN, "Sec-Fetch-Site": "same-origin"}
+# A quiet stream carries nothing but a heartbeat every 25 s, and httpx ends a read after 5 s by default: no read timeout.
+STREAM_TIMEOUT = httpx.Timeout(10, read=None)
+DELIVERY_S = 20  # how long a frame may take on a loaded runner; it arrives in well under a second on an idle one
 
 
 def world() -> dict:
@@ -80,7 +83,8 @@ class Stream:
 
     async def _read(self) -> None:
         try:
-            async with self.client.stream("GET", PREFIX + "/events", headers=self.headers) as r:
+            async with self.client.stream("GET", PREFIX + "/events", headers=self.headers,
+                                          timeout=STREAM_TIMEOUT) as r:
                 self.status = r.status_code
                 if r.status_code != 200:
                     self.caught_up.set()
@@ -220,9 +224,10 @@ def test_sse_a_device_status_reaches_its_assignee_only():
             try:
                 await rig.driver.device_status("a")
                 await rig.driver.device_status("c")
-                assert await streams["alice"].wait_for(lambda: streams["alice"].frames, 3)
-                assert await streams["carol"].wait_for(lambda: streams["carol"].frames, 3)
+                assert await streams["alice"].wait_for(lambda: streams["alice"].frames, DELIVERY_S)
+                assert await streams["carol"].wait_for(lambda: streams["carol"].frames, DELIVERY_S)
                 await asyncio.sleep(1.0)  # time for a stray frame to reach anyone else
+                assert not [who for who, s in streams.items() if s.ended.is_set()]  # an ended stream proves nothing
                 got = {who: s.kinds(rig.driver.devices) for who, s in streams.items()}
                 assert got == {**{who: [] for who in CALLERS}, "alice": [("device_status", "a")],
                                "carol": [("device_status", "c")]}
@@ -244,7 +249,7 @@ def test_sse_a_reassignment_with_both_streams_open_and_a_reconnect_with_an_old_l
             others = {who: await Stream(rig.clients[who]).open() for who in ("bram", "nora", "root", "carol")}
             try:
                 await rig.driver.device_status("r")  # while alice holds it
-                assert await alice.wait_for(lambda: alice.kinds(devs) == [("device_status", "r")], 3)
+                assert await alice.wait_for(lambda: alice.kinds(devs) == [("device_status", "r")], DELIVERY_S)
                 old_id = alice.frames[-1]["id"]
                 started = asyncio.get_running_loop().time()
                 await rig.driver.reassign_device("r", "dora")
@@ -259,12 +264,12 @@ def test_sse_a_reassignment_with_both_streams_open_and_a_reconnect_with_an_old_l
                 await early.close()
                 assert early.status == 200 and early.kinds(devs) == [told], early.frames
                 await rig.driver.device_status("r")  # now dora's
-                assert await dora.wait_for(lambda: ("device_status", "r") in dora.kinds(devs), 3)
+                assert await dora.wait_for(lambda: ("device_status", "r") in dora.kinds(devs), DELIVERY_S)
                 await asyncio.sleep(1.0)
                 assert alice.kinds(devs) == [("device_status", "r"), told]
                 assert dora.kinds(devs) == [told, ("device_status", "r")]
                 for who, s in others.items():
-                    assert s.kinds(devs) == [], who
+                    assert not s.ended.is_set() and s.kinds(devs) == [], who
             finally:
                 for s in (alice, dora, *others.values()):
                     await s.close()
@@ -292,7 +297,7 @@ def test_sse_disabling_an_account_with_a_stream_open_revokes_it_and_the_system_u
                 assert alice.frames[-1]["data"]["resource_id"] is None and alice.frames[-1]["id"] is None
                 await rig.driver.device_status("a")
                 await asyncio.sleep(1.0)
-                assert dora.kinds(rig.driver.devices) == []
+                assert not dora.ended.is_set() and dora.kinds(rig.driver.devices) == []
             finally:
                 await alice.close()
                 await dora.close()

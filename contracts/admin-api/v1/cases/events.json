@@ -1,0 +1,872 @@
+{
+ "contract": "mecon-admin-api/1.0.0-draft.5",
+ "synthetic": true,
+ "group": "events",
+ "cases": [
+  {
+   "id": "evt-01",
+   "title": "An Instance Admin reads the last log events of both services in order, with where each service stands",
+   "rules": [
+    "ad-events"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "fixture": "events",
+      "body": {
+       "events": [
+        {
+         "service": "core",
+         "ts": 999000.25,
+         "level": "info",
+         "logger": "core.jobs",
+         "msg": "device dev-1 is online at broker node-3",
+         "fields": {
+          "device": "dev-1",
+          "state": "online",
+          "broker": "node-3"
+         }
+        },
+        {
+         "service": "core",
+         "ts": 999100
+        },
+        {
+         "service": "facade",
+         "ts": 999100.5,
+         "level": "warn"
+        },
+        {
+         "service": "core",
+         "ts": 999300
+        },
+        {
+         "service": "facade",
+         "ts": 999300,
+         "level": "error"
+        }
+       ],
+       "next_since": 1000000,
+       "sources": [
+        {
+         "service": "core",
+         "state": "ok",
+         "started_at": 990000,
+         "held_from": 990000
+        },
+        {
+         "service": "facade",
+         "state": "ok",
+         "started_at": 995000,
+         "held_from": 995000
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "evt-02",
+   "title": "The events of one device, of one request in both services, and those after a time",
+   "rules": [
+    "ad-events"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "device": "dev-1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "service": "core",
+         "ts": 999000.25
+        },
+        {
+         "service": "core",
+         "ts": 999100
+        }
+       ],
+       "next_since": 1000000
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "request_id": "req-7"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "service": "core",
+         "ts": 999100
+        },
+        {
+         "service": "facade",
+         "ts": 999100.5
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "request_id": "req-7",
+      "device": "dev-1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "service": "core",
+         "ts": 999100
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "since": 999100
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "service": "facade",
+         "ts": 999100.5
+        },
+        {
+         "service": "core",
+         "ts": 999300
+        },
+        {
+         "service": "facade",
+         "ts": 999300
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "device": "dev-nobody"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [],
+       "next_since": 1000000
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "since": 1000500
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [],
+       "next_since": 1000500
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "evt-03",
+   "title": "Reading on from next_since meets every event once, and two events at one time are answered together",
+   "rules": [
+    "ad-events-read-on"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "limit": 2
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "service": "core",
+         "ts": 999000.25
+        },
+        {
+         "service": "core",
+         "ts": 999100
+        }
+       ],
+       "next_since": 999100
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "limit": 2,
+      "since": 999100
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "service": "facade",
+         "ts": 999100.5
+        },
+        {
+         "service": "core",
+         "ts": 999300
+        },
+        {
+         "service": "facade",
+         "ts": 999300
+        }
+       ],
+       "next_since": 999300
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "limit": 2,
+      "since": 999300
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [],
+       "next_since": 1000000
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "evt-04",
+   "title": "An event later than the time the other service has answered for waits for the next read",
+   "rules": [
+    "ad-events-read-on"
+   ],
+   "setup": {
+    "log": {
+     "facade": {
+      "through": 999200,
+      "events": [
+       {
+        "ts": 999100.5,
+        "level": "warn",
+        "logger": "facade.core",
+        "msg": "core dispatchJob failed: ReadTimeout",
+        "fields": {
+         "operation": "dispatchJob",
+         "request_id": "req-7"
+        }
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "service": "core",
+         "ts": 999000.25
+        },
+        {
+         "service": "core",
+         "ts": 999100
+        },
+        {
+         "service": "facade",
+         "ts": 999100.5
+        }
+       ],
+       "next_since": 999200
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "log",
+     "id": "facade",
+     "set": {
+      "through": 1000000,
+      "events": [
+       {
+        "ts": 999100.5,
+        "level": "warn",
+        "logger": "facade.core",
+        "msg": "core dispatchJob failed: ReadTimeout",
+        "fields": {
+         "operation": "dispatchJob",
+         "request_id": "req-7"
+        }
+       },
+       {
+        "ts": 999300,
+        "level": "error",
+        "logger": "facade.http",
+        "msg": "unhandled error in listDevices",
+        "fields": {
+         "exc_type": "KeyError"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "since": 999200
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "service": "core",
+         "ts": 999300
+        },
+        {
+         "service": "facade",
+         "ts": 999300
+        }
+       ],
+       "next_since": 1000000
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "evt-05",
+   "title": "A service that restarted or dropped its oldest events says from when it holds them",
+   "rules": [
+    "ad-events"
+   ],
+   "setup": {
+    "log": {
+     "core": {
+      "held_from": 999200,
+      "events": [
+       {
+        "ts": 999300,
+        "level": "warn",
+        "logger": "core.broker",
+        "msg": "broker node-4 lost",
+        "fields": {
+         "broker": "node-4"
+        }
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "since": 998000
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "service": "facade",
+         "ts": 999100.5
+        },
+        {
+         "service": "core",
+         "ts": 999300
+        },
+        {
+         "service": "facade",
+         "ts": 999300
+        }
+       ],
+       "sources": [
+        {
+         "service": "core",
+         "started_at": 990000,
+         "held_from": 999200
+        },
+        {
+         "service": "facade"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "evt-06",
+   "title": "While the core cannot answer an Instance Admin sees the events of the facade alone, and is given nothing to read on from",
+   "rules": [
+    "ad-events-core-down"
+   ],
+   "setup": {
+    "log": {
+     "core": {
+      "up": false
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "service": "facade",
+         "ts": 999100.5
+        },
+        {
+         "service": "facade",
+         "ts": 999300
+        }
+       ],
+       "next_since": null,
+       "sources": [
+        {
+         "service": "core",
+         "state": "unavailable",
+         "started_at": null,
+         "held_from": null
+        },
+        {
+         "service": "facade",
+         "state": "ok"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "token": {
+      "areas": [
+       "admin"
+      ],
+      "fleet_id": null
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "world",
+     "change": "log",
+     "id": "core",
+     "set": {
+      "up": true
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "token": {
+      "areas": [
+       "admin"
+      ],
+      "fleet_id": null
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "next_since": 1000000
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "evt-07",
+   "title": "An agent token reads the events with the admin area and no fleet, and only while its account is an Instance Admin",
+   "rules": [
+    "ad-agent-tokens"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "limit": 1
+     },
+     "token": {
+      "areas": [
+       "admin"
+      ],
+      "fleet_id": null
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "service": "core",
+         "ts": 999000.25
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "token": {
+      "areas": [
+       "devices",
+       "messaging",
+       "send",
+       "events",
+       "observations",
+       "fleet"
+      ],
+      "fleet_id": null
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "token": {
+      "areas": [
+       "admin"
+      ],
+      "fleet_id": "fl-a"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-owner-a",
+     "token": {
+      "areas": [
+       "admin"
+      ],
+      "fleet_id": null
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-gone-admin",
+     "token": {
+      "areas": [
+       "admin"
+      ],
+      "fleet_id": null
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "world",
+     "change": "user",
+     "id": "u-admin2",
+     "set": {
+      "admin": false
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin2",
+     "token": {
+      "areas": [
+       "admin"
+      ],
+      "fleet_id": null
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    }
+   ]
+  },
+  {
+   "id": "evt-08",
+   "title": "A time, a device, a request id or a limit that is not valid is refused",
+   "rules": [
+    "ad-events"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "limit": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "limit": 1001
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "limit": 1.5
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "since": -1
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "since": 1000000000000
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "since": "yesterday"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "device": ""
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "device": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "request_id": ""
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "request_id": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "limit": 1
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "limit": 1000
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "since": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "since": 999999999999
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-admin",
+     "query": {
+      "device": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
+     "actor": "u-owner-a",
+     "query": {
+      "limit": 0
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    }
+   ]
+  }
+ ]
+}

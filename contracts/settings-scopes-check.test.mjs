@@ -45,10 +45,10 @@ const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const keyOf = (scope, key) => CATALOGUE.find((c) => c.scope === scope && c.key === key);
 
-test('the settings and fleet scopes contract validates, with 88 cases', () => {
+test('the settings and fleet scopes contract validates, with 89 cases', () => {
   const r = quiet(() => validateSettingsScopes());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 88);
+  assert.equal(r.cases, 89);
   assert.ok(r.cases >= 40);
 });
 
@@ -648,7 +648,7 @@ test('the validator refuses an OpenAPI document that drifts from the reference o
   refuses(edit('enum: [user, application, device, fleet, deployment, infrastructure]\n    SubjectId', 'enum: [user, application, device, fleet, deployment]\n    SubjectId'), /Scope differs/, 'a scope fewer');
   refuses(edit('self_grant, not_found', 'not_found'), /Error codes differ/, 'an error code fewer');
   refuses(edit("        '501': { $ref: '#/components/responses/NotImplemented' }\n        '503': { $ref: '#/components/responses/Unavailable' }\n\n  /scopes/{scope}/{subject_id}/changes", "        '501': { $ref: '#/components/responses/NotImplemented' }\n        '503': { $ref: '#/components/responses/Unavailable' }\n        '418': { $ref: '#/components/responses/Unavailable' }\n\n  /scopes/{scope}/{subject_id}/changes"), /declares 418 and no case produces it/, 'a status nobody produces');
-  refuses(edit("version: 1.0.0-draft.1\n  summary", "version: 1.0.1\n  summary"), /openapi.yaml version/, 'a version that is not the reference\'s');
+  refuses(edit("version: 1.0.0-draft.2\n  summary", "version: 1.0.1\n  summary"), /openapi.yaml version/, 'a version that is not the reference\'s');
   refuses(edit('invitation_revoked, owner_removed', 'owner_removed'), /audit actions differ/, 'an audit action fewer');
   refuses(edit('[deployment_account, fleet_membership, co_owner] }\n        subject_id', '[fleet_membership, co_owner] }\n        subject_id'), /invitation kinds differ/, 'an invitation kind fewer');
   refuses(edit('name: { type: string, enum: [co_owners,', 'name: { type: string, enum: [co_owner,'), /features differ/, 'a feature renamed');
@@ -715,7 +715,7 @@ test('every case file replays on a fresh context, and the shared context compile
   assert.ok(Object.keys(ctx.check).length >= 30);
   let n = 0;
   for (const f of Object.values(ctx.files)) for (const c of f.cases) { assert.deepEqual(replayCase(c, buildContext()), [], c.id); n++; }
-  assert.equal(n, 88);
+  assert.equal(n, 89);
   const c = clone(ctx.files['access.json'].cases[0]);
   c.steps[0].expect.status = 200;
   assert.ok(replayCase(c, buildContext()).length > 0);

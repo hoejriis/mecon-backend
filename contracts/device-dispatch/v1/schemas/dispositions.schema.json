@@ -51,13 +51,8 @@
               "$ref": "#/$defs/ts"
             },
             "error": {
-              "enum": [
-                "replay",
-                "duplicate",
-                "job-open",
-                "unknown-job",
-                null
-              ]
+              "type": ["string", "null"],
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
             },
             "state": {
               "enum": [

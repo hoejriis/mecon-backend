@@ -65,7 +65,8 @@ def test_a_fleet_a_device_and_an_assignment_with_their_audit(cfg, db, capsys):
         ("local operator", "device_registered"), ("local operator", "device_assigned"),
         ("local operator", "device_unassigned")]
     assert set(entries[0]) == {"seq", "at", "actor", "action", "fleet_id", "device_id", "account_id",
-                               "assignment_id", "enrolment_id", "job_id"}
+                               "assignment_id", "enrolment_id", "job_id", "preview_id", "offer_id",
+                               "replaced_by_offer_id", "from_fleet_id"}
     assert "handheld" not in out and "@" not in out and "Alice" not in out  # ids and times only
     rc, out, _ = run(cfg, capsys, "access", "audit", "--device", dev)
     assert [json.loads(line)["action"] for line in out.splitlines()] == [
@@ -187,9 +188,10 @@ def test_disable_from_the_command_line_ends_the_accounts_assignments(cfg, db, ca
 def test_migrate_down_identity_is_refused_while_devices_is_up(cfg, db, capsys):
     rc, _, err = run(cfg, capsys, "migrate", "down", "--module", "identity", "--to", "0")
     assert rc == 1 and "devices, tokens, coverage_sources depends on identity" in err
-    # tokens depends on devices: devices cannot go to step 0 under it (its step 2, presence, can go)
+    # tokens and custody depend on devices: devices cannot go to step 0 under it (its step 2, presence, can go)
     assert run(cfg, capsys, "migrate", "down", "--module", "devices", "--to", "0")[0] == 1
     assert run(cfg, capsys, "migrate", "down", "--module", "tokens")[0] == 0
+    assert run(cfg, capsys, "migrate", "down", "--module", "custody", "--to", "0")[0] == 0
     assert run(cfg, capsys, "migrate", "down", "--module", "devices", "--to", "0")[0] == 0
     assert run(cfg, capsys, "migrate", "up")[0] == 0
 

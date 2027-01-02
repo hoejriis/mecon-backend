@@ -231,7 +231,7 @@ const MUTANTS = [
   M('V21', 'the document may name other areas', V, "  if (!same(S.Area.enum, AREAS)) fail('openapi.yaml areas differ from the reference');\n", ''),
   M('V22', 'the document may carry the secret in a record', V, "  for (const name of ['Token', 'AuditEntry', 'TokenList']) if (/secret|hash/.test(JSON.stringify(S[name].properties))) fail(", "  for (const name of ['TokenList']) if (/secret|hash/.test(JSON.stringify(S[name].properties))) fail("),
   M('V23', 'the document may shorten the secret', V, "  if (S.Secret.pattern !== SECRET_PATTERN) fail('openapi.yaml secret pattern differs from the reference');\n", ''),
-  M('V24', 'the session lookup may be another draft', V, '    if (lookupDoc.info.version !== SESSION_LOOKUP_VERSION) fail(', '    if (false) fail('),
+  M('V24', 'the session lookup may be another major', V, '    if (majorOf(lookupDoc.info.version) !== SESSION_LOOKUP_MAJOR) fail(', '    if (false) fail('),
   M('V25', 'the session lookup may lack out_of_scope', V, "    if (!L.Denied.properties.reason.enum.includes('out_of_scope')) fail('session-lookup Denied has no out_of_scope');\n", ''),
   M('V26', 'the session lookup may lack credential_kind', V, "    if (!same(L.LookupRequest.properties.credential_kind?.enum, ['cookie', 'agent_token']) || L.LookupRequest.properties.credential_kind?.default !== 'cookie') fail(", '    if (false) fail('),
   M('V27', 'the session lookup may lack the facade row', V, "    if (!/\\|\\s*`out_of_scope`\\s*\\|/.test(lookupDoc.info.description)) fail('session-lookup has no row for out_of_scope in its facade table');\n", ''),

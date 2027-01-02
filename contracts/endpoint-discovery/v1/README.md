@@ -2,7 +2,7 @@
 
 The versioned interface for how a Reader, the web Reader and a future native app, learns which endpoints of its Deployment it may use, proves each one is genuine, holds a session on each, chooses one, and moves between them without losing a draft, an event or the identity of a send. Version `1.0.0-draft.5`.
 
-**Draft, implemented in part, not deployed.** The public core signs and serves the catalogue and the identity answer and issues and accepts grants for the session exchange; the Reader API facade serves the catalogue and identity routes and the two exchange routes; the web Reader verifies the catalogue, probes identities, chooses an endpoint and hands over between origins. Not built: the Proxy, a native client, the full form of the `Mecon-Invite` header for a bootstrap fetch and a convergence marker from federation (so no instance is ever stale). The cases here are synthetic and run against a fake client and fake Backends of a made-up world, never a real one. Every name in the fixtures uses a reserved example domain or a documentation or private address, and every key in the cases is a label for a stand-in signature; the real Ed25519 vectors are in `fixtures/wire.json`. Where the web Reader cannot do something a native app can, this document says so ([browser constraints](#what-a-browser-can-and-cannot-do)); the choices made, three by the owner and four by the contract's author, are under [decided](#decided-2026-12-02) and none is open.
+**Draft, implemented in part, not deployed.** The public core signs and serves the catalogue and the identity answer and issues and accepts grants for the session exchange; the Reader API facade serves the catalogue and identity routes and the two exchange routes; the web Reader verifies the catalogue, probes identities, chooses an endpoint and hands over between origins. Not built: the Proxy, a native client, the full form of the `Mecon-Invite` header for a bootstrap fetch and a convergence marker from federation (so no instance is ever stale). The cases here are synthetic and run against a fake client and fake Backends of a made-up world, never a real one. Every name in the fixtures uses a reserved example domain or a documentation or private address, and every key in the cases is a label for a stand-in signature; the real Ed25519 vectors are in `fixtures/wire.json`. Where the web Reader cannot do something a native app can, this document says so ([browser constraints](#what-a-browser-can-and-cannot-do)); the choices made, three by the owner and four by the contract's author, are under [decided](#decided) and none is open.
 
 It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/openapi.yaml), [session lookup](../../session-lookup/v1/openapi.yaml), [Reader core](../../reader-core/v1/openapi.yaml) and the [Proxy](../../archive/proxy/v1/README.md): see [what stays unchanged](#what-the-existing-contracts-keep).
 
@@ -20,17 +20,17 @@ It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/
 | `fixtures/wire.json` | Real Ed25519 and SPKI-pin test vectors from fixed synthetic seeds (a root-chain link, a full and a public catalogue, an identity answer, a grant, a pin) with the exact canonical bytes each signature covers, and the request and answer shapes of the grant, the exchange, the session check and the sign-out of an endpoint that is not active. The validator verifies each with node:crypto. |
 | `fixtures/examples.json` | A golden example of each document, and documents each schema must refuse. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
-| `cases/catalogue.json` | 24 cases: signing, the Deployment id, rollback, refresh, revocation, expiry, root rotation, unsafe origins and limits. |
-| `cases/trust.json` | 15 cases: the identity challenge and each way it fails, pinned keys for a native client, what a web client cannot pin or probe. |
-| `cases/sessions.json` | 11 cases: per-endpoint sessions, the exchange and its refusals, revocation, sign-out, stale authorization, lifetime, sign-in again. |
-| `cases/selection.json` | 6 cases: the order, sessions, measured demotion, equals, no endpoint. |
-| `cases/switching.json` | 10 cases: failover, return with hold-down and its growth, a send in flight, roaming, restart. |
-| `cases/reconcile.json` | 4 cases: event cursors and snapshots across origins and instances. |
-| `cases/commands.json` | 16 cases: sends, ambiguous outcomes, no resend to another instance, user checks and new attempts, the web handoff. |
-| `cases/invitation.json` | 20 cases: the invitation link and its fields in the fragment, the bootstrap origin apart from the link host, each refusal, the QR payload, a typed URL. |
-| `cases/negative.json` | 3 cases: internal routes never requested; nothing of another Deployment used. |
+| `cases/catalogue.json` | Signing, the Deployment id, rollback, refresh, revocation, expiry, root rotation, unsafe origins and limits. |
+| `cases/trust.json` | The identity challenge and each way it fails, pinned keys for a native client, what a web client cannot pin or probe. |
+| `cases/sessions.json` | Per-endpoint sessions, the exchange and its refusals, revocation, sign-out, stale authorization, lifetime, sign-in again. |
+| `cases/selection.json` | The order, sessions, measured demotion, equals, no endpoint. |
+| `cases/switching.json` | Failover, return with hold-down and its growth, a send in flight, roaming, restart. |
+| `cases/reconcile.json` | Event cursors and snapshots across origins and instances. |
+| `cases/commands.json` | Sends, ambiguous outcomes, no resend to another instance, user checks and new attempts, the web handoff. |
+| `cases/invitation.json` | The invitation link and its fields in the fragment, the bootstrap origin apart from the link host, each refusal, the QR payload, a typed URL. |
+| `cases/negative.json` | Internal routes never requested; nothing of another Deployment used. |
 
-109 cases in all.
+How many cases each file holds is in the [case counts](../../README.md#case-counts).
 
 ## The three endpoint kinds
 

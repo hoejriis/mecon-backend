@@ -32,17 +32,17 @@ It grants no permission the [roles and permissions](../../../docs/ROLES_AND_PERM
 | `fixtures/write-result.json` | An answer the cases produce, validated against the schema of the operation that returns it. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
 | `cases/world.json` | The synthetic world every case starts from. |
-| `cases/access.json` | 12 cases: who reads which scope, who is refused and how. |
-| `cases/write.json` | 7 cases: direct writes, versions, resets, validation, the allowlist. |
-| `cases/device.json` | 20 cases: the personal and managed fields of a device, preview and apply, a stale preview, expiry, idempotency, the unsupported state. |
-| `cases/confirm.json` | 8 cases: destructive changes, retention, sharing, backup, the confirmation token. |
-| `cases/secrets.json` | 8 cases: provisioning, status, the refused read-back, devices, infrastructure. |
-| `cases/people.json` | 19 cases: scoped invitations, co-owners, the last owner, transfers, self grants. |
-| `cases/audit.json` | 5 cases: what is audited, who reads it, an audit that is down. |
-| `cases/discovery.json` | 4 cases: capability discovery. |
-| `cases/peers.json` | 6 cases: two peers, a put received from the other, concurrent writes and the conflict entry, the peer that owns a device job. |
+| `cases/access.json` | Who reads which scope, who is refused and how. |
+| `cases/write.json` | Direct writes, versions, resets, validation, the allowlist. |
+| `cases/device.json` | The personal and managed fields of a device, preview and apply, a stale preview, expiry, idempotency, the unsupported state. |
+| `cases/confirm.json` | Destructive changes, retention, sharing, backup, the confirmation token. |
+| `cases/secrets.json` | Provisioning, status, the refused read-back, devices, infrastructure. |
+| `cases/people.json` | Scoped invitations, co-owners, the last owner, transfers, self grants. |
+| `cases/audit.json` | What is audited, who reads it, an audit that is down. |
+| `cases/discovery.json` | Capability discovery. |
+| `cases/peers.json` | Two peers, a put received from the other, concurrent writes and the conflict entry, the peer that owns a device job. |
 
-89 cases in all, in 9 files. `npm test` in `contracts/` replays every one against `settings-scopes-reference.mjs`. `node scripts/gen-settings-scopes.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-settings-scopes.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
+How many cases each file holds is in the [case counts](../../README.md#case-counts). `npm test` in `contracts/` replays every one against `settings-scopes-reference.mjs`. `node scripts/gen-settings-scopes.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-settings-scopes.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
 
 ## Terms
 

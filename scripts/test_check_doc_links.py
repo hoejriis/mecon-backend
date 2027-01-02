@@ -1,11 +1,16 @@
 """Tests for the absolute-link rules of scripts/check_doc_links.py (forge links and GitHub mirror links)."""
 
+import contextlib
+import io
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import check_doc_links
 from check_doc_links import absolute_problems, number_problems
 
 MIRROR = "https://github.com/hoejriis/mecon-backend"
@@ -99,8 +104,43 @@ class NumbersInProse(unittest.TestCase):
     def test_longer_digit_runs_are_not_dates(self):
         self.assertEqual(number_problems("id 12026-12-241 and 2026-12-2412", "docs/A.md"), [])
 
+    def test_tracker_number_refused_in_prose(self):
+        for text in ("as decided (Issue #12).", "see #1234", "(Issue\n  #554): later", "Issue 12 says", "PR 9"):
+            with self.subTest(text=text):
+                self.assertEqual(len(number_problems(text, "core/README.md")), 1)
+
+    def test_tracker_number_allowed_in_code_anchors_and_changelog(self):
+        for text in ("`#12`", "```\n#12\n```", "navy `#123456` or #0D1736", "[x](a.md#12)", "[x](#12)", "&#39;", "# 12 rules", "Issue template"):
+            with self.subTest(text=text):
+                self.assertEqual(number_problems(text, "docs/A.md"), [])
+        self.assertEqual(number_problems("- a fix (#12)", "docs/CHANGELOG.md"), [])
+
     def test_only_markdown_files(self):
         self.assertEqual(number_problems("draft.4 2026-12-24", "docs/x.service"), [])
+
+
+class RelativeLinks(unittest.TestCase):
+    def run_main(self, text, *args):
+        """main() over one file README.md holding `text`, in a repository of its own."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            (root / "README.md").write_text(text, encoding="utf8")
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "add", "README.md"], cwd=root, check=True)
+            out = io.StringIO()
+            with mock.patch.object(check_doc_links, "ROOT", root), contextlib.redirect_stdout(out):
+                code = check_doc_links.main(list(args))
+            return code, out.getvalue()
+
+    def test_anchor_in_the_same_file(self):
+        self.assertEqual(self.run_main("# A\n\n## Decided\n\n[x](#decided)\n", "--anchors")[0], 0)
+        code, out = self.run_main("# A\n\n## Decided\n\n[x](#decided-2026-12-02)\n", "--anchors")
+        self.assertEqual(code, 1)
+        self.assertIn("README.md:5: no heading for #decided-2026-12-02 in README.md", out)
+        self.assertEqual(self.run_main("# A\n\n[x](#nothing)\n")[0], 0)
+
+    def test_missing_file(self):
+        self.assertEqual(self.run_main("[x](gone.md)\n")[0], 1)
 
 
 if __name__ == "__main__":

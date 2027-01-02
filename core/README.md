@@ -81,7 +81,7 @@ The core is one process with twelve modules, each a subpackage of `mecon_core`:
 - `operations` holds the Deployment's retention settings (step 4): `retention.observations_days` and
   `retention.coverage_days`. Until an administrator sets one it is the contract's default, 90 days for observations and
   365 for coverage, and its `source` says so. **Nothing reads them yet: `capture`, `processing` and `coverage` still
-  delete by their own configuration, so a value set here changes no deletion** (Issue #143, later parts). Three core operations serve them to the facade, with the same Instance Admin check as the sources
+  delete by their own configuration, so a value set here changes no deletion**. Three core operations serve them to the facade, with the same Instance Admin check as the sources
   (`retention.read`, `retention.write`): `POST /operations/retention` (admin-api `getRetention`: configured, effective,
   which is never above 365, and `source`), `POST /operations/settings/preview` (settings-scopes `previewChanges`) and
   `POST /operations/settings/apply` (`applyChanges`). Lowering a value needs the confirmation token of its preview. A
@@ -728,8 +728,8 @@ applied through the same routes as every change. It is in force at the apply, wh
   device is in. An agent token that names a fleet moves nothing out of it.
 - **Busy.** A device with any job that has not ended is `device_busy`.
 - **The assignee** stays when they are an active owner or member of the destination; one who left it since the preview is
-  `user_not_in_fleet`. **Not built yet:** a move that would end the assignment, which needs the unassignment's identity job
-  (Issues #500 and #501). It is refused `not_enabled` and changes nothing; the owner unassigns the device first.
+  `user_not_in_fleet`. **Not built yet:** a move that would end the assignment, which needs the unassignment's identity job.
+  It is refused `not_enabled` and changes nothing; the owner unassigns the device first.
 - **What it changes.** The device's fleet and its revision. Its credentials, presence and ended jobs stay. A pending
   [offer](#device-offers) is withdrawn in the same transaction, with its entry in the fleet the device left. No token is
   revoked: one that names the fleet left, or whose minter does not hold the device in the destination, fails the live
@@ -788,8 +788,8 @@ routes as every change, and reads a device's offers with `listDeviceAssignmentOf
     be used again. The same request under its key gets the first answer again.
   - No agent token reaches either operation.
   - The session lookup reports `assignment_offers: unavailable` even when the table is on, because `available` promises
-    the accept too (Issue #491).
-- **Not built yet:** the accept (Issue #491), the answer to an offer made to an address (Issue #496), and the withdrawal when the account leaves the fleet (Issue #494).
+    the accept too.
+- **Not built yet:** the accept, the answer to an offer made to an address, and the withdrawal when the account leaves the fleet.
 - **Tests.** `tests/test_device_offers.py`, `tests/test_device_offer_address.py`, and the contract's cases `off-01`,
   `off-02`, `off-03`, `off-05`, `off-07`, `off-17`, `off-22` and `off-27`
   in `tests/test_devices_enrolment_cases.py`; `tests/test_offer_answers.py` for the offered account. The hand mutants are
@@ -1353,7 +1353,7 @@ token has no session and is refused):
   running core deletes older ones, and an account's removal takes its own with it.
 - **Size.** About 125 bytes a typical record with its indexes. The contract limits a session, not an account, so the
   limits alone allow 144,000 records a day from one session.
-- **Reading.** No operation reads the records back yet (Issue #442).
+- **Reading.** No operation reads the records back yet.
 
 ## Native push tokens
 
@@ -1388,7 +1388,7 @@ reports it `available` (`forbidden` to an agent token).
 
 ### The native push sender
 
-With `[native_push]` enabled, a new inbound message wakes the app through APNs (Issue #198). It is off by default.
+With `[native_push]` enabled, a new inbound message wakes the app through APNs. It is off by default.
 
 ```toml
 [native_push]
@@ -1399,7 +1399,7 @@ key_id_file = "/run/secrets/apns-key-id"    # its key id, 10 characters
 team_id_file = "/run/secrets/apns-team-id"  # the team id, 10 characters
 ```
 
-**Not wired yet.** The core does not receive messages (Issue #138), so nothing calls the sender's way in,
+**Not wired yet.** The core does not receive messages, so nothing calls the sender's way in,
 `identity.api.queue_native_push(conn, account_id, conversation_id, now)`. The code that records a new inbound message
 calls it in the same transaction, with the account that may read the conversation. A packet heard again is not a new message.
 
@@ -1439,7 +1439,7 @@ reader-core `createLease` and `listLeaseKeys`). `[leases] signing_key_file` name
   devices assigned to the caller that are not revoked or lost, the identities those devices carry with what each may
   do, and the caller's channels. It lasts 7 days, the contract's maximum.
 - **Identities, channels and the send switch come through a port** (`leases.api.Directory`), because the core does not
-  hold them yet (Issue #541). Until a directory is wired, a lease names the devices and **permits nothing**, so there is
+  hold them yet. Until a directory is wired, a lease names the devices and **permits nothing**, so there is
   no reason to turn `[leases]` on before then.
 - **Who gets one.** A live session of an active account, checked again in the read that builds the lease. An agent token
   gets neither a lease nor the keys (404).

@@ -14,13 +14,13 @@ It changes none of the contracts it is cited by ([Reader API](../../reader-api/v
 | `schemas/attempt-record.schema.json` | The record a peer federates about an attempt it accepted. |
 | `fixtures/examples.json` | A golden record, two a reader must tolerate and 13 the schema must refuse (among them two instance ids that UTF-16 and code-point order sort differently). |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
-| `cases/selection.json` | 11 cases: which peer transmits when more than one accepted the attempt, and what a peer with no origin does. |
-| `cases/partition.json` | 7 cases: an attempt in flight in a partition, reconvergence, the one duplicate the contract cannot prevent, and a peer that never comes back. |
-| `cases/retry.json` | 6 cases: a repeat to the same peer, a repeat that reaches another peer, a conflicting body, another identity, a client that breaks the bound rule. |
-| `cases/compat.json` | 6 cases: unknown fields and states, minor, major and draft differences. |
-| `cases/invariant.json` | 1 case: three peers, three attempts, each sent once. |
+| `cases/selection.json` | Which peer transmits when more than one accepted the attempt, and what a peer with no origin does. |
+| `cases/partition.json` | An attempt in flight in a partition, reconvergence, the one duplicate the contract cannot prevent, and a peer that never comes back. |
+| `cases/retry.json` | A repeat to the same peer, a repeat that reaches another peer, a conflicting body, another identity, a client that breaks the bound rule. |
+| `cases/compat.json` | Unknown fields and states, minor, major and draft differences. |
+| `cases/invariant.json` | Three peers, three attempts, each sent once. |
 
-31 cases in all, in 5 files. `npm test` in `contracts/` replays every one. `node scripts/gen-cross-peer-sends.mjs --check` fails when the generated files differ from what the sources produce.
+How many cases each file holds is in the [case counts](../../README.md#case-counts). `npm test` in `contracts/` replays every one. `node scripts/gen-cross-peer-sends.mjs --check` fails when the generated files differ from what the sources produce.
 
 ## Terms
 

@@ -10,11 +10,11 @@ The versioned interface of the MQTT broker: its topic and ACL tables per role, i
 | `profile.schema.json` | JSON Schema for `profile.json`. |
 | `fixtures/world.json` | The made-up world the cases run in: three devices, their logins, three Backend logins and one harness-only `tap` login. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
-| `cases/acl.json` | 9 cases: what each role may publish and subscribe, and what a denial delivers. |
-| `cases/connection.json` | 14 cases: transport, TLS, login, client id, takeover, wills, payload limit, restart. |
-| `cases/backend-attach.json` | 15 cases: a Backend on two brokers, a device that changes broker, duplicates, presence, commands. |
+| `cases/acl.json` | What each role may publish and subscribe, and what a denial delivers. |
+| `cases/connection.json` | Transport, TLS, login, client id, takeover, wills, payload limit, restart. |
+| `cases/backend-attach.json` | A Backend on two brokers, a device that changes broker, duplicates, presence, commands. |
 
-37 cases in all, in a world of 3 devices, 3 Backend logins and 3 brokers (`b` for the single-broker cases, `cloud` and `proxy` for the attached ones). Every id, login and credential handle is made up; a credential handle names a credential the fake knows and is not a secret.
+How many cases each file holds is in the [case counts](../../README.md#case-counts). They run in a world of 3 devices, 3 Backend logins and 3 brokers (`b` for the single-broker cases, `cloud` and `proxy` for the attached ones). Every id, login and credential handle is made up; a credential handle names a credential the fake knows and is not a secret.
 
 ## Wire compatibility
 

@@ -29,18 +29,18 @@ It builds on the [settings and fleet scopes contract](../../settings-scopes/v1/R
 | `fixtures/status-federation.json` | An answer the cases produce, validated against the schema of the operation that returns it. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
 | `cases/world.json` | The synthetic world every case starts from. |
-| `cases/access.json` | 11 cases: who reaches an admin route, what an Instance Admin sees of a fleet, no message content, unknown routes, authorization at every request. |
-| `cases/accounts.json` | 18 cases: the account list, disabling with retention, enabling, the deletion by time, granting and revoking the Instance Admin role, the last administrator. |
-| `cases/fleets.json` | 6 cases: creating a fleet for an owner, idempotency, the owner rules, the audit that is down. |
-| `cases/sources.json` | 8 cases: registering a source, its contact, health, pausing, resuming and retiring it. |
-| `cases/infra.json` | 14 cases: the inventory and health, draining, restarting, rotating a credential, removing a node, the last Backend instance, the peer that is retired elsewhere. |
-| `cases/status.json` | 7 cases: federation status with isolation and retired peers, broker status, Proxy status. |
-| `cases/actions.json` | 17 cases: direct and previewed actions, the order of the checks, expiry, stale previews, the token, idempotency, fail-closed audit, capabilities. |
-| `cases/audit.json` | 6 cases: what is audited, paging, invalid cursors, reads that are not entries. |
-| `cases/events.json` | 8 cases: the last log events of the core and the facade, filters, reading on, a core that cannot answer, agent tokens. |
-| `cases/backup.json` | 5 cases: the backup state and a run, the retention in force, no route to the recovery key. |
+| `cases/access.json` | Who reaches an admin route, what an Instance Admin sees of a fleet, no message content, unknown routes, authorization at every request. |
+| `cases/accounts.json` | The account list, disabling with retention, enabling, the deletion by time, granting and revoking the Instance Admin role, the last administrator. |
+| `cases/fleets.json` | Creating a fleet for an owner, idempotency, the owner rules, the audit that is down. |
+| `cases/sources.json` | Registering a source, its contact, health, pausing, resuming and retiring it. |
+| `cases/infra.json` | The inventory and health, draining, restarting, rotating a credential, removing a node, the last Backend instance, the peer that is retired elsewhere. |
+| `cases/status.json` | Federation status with isolation and retired peers, broker status, Proxy status. |
+| `cases/actions.json` | Direct and previewed actions, the order of the checks, expiry, stale previews, the token, idempotency, fail-closed audit, capabilities. |
+| `cases/audit.json` | What is audited, paging, invalid cursors, reads that are not entries. |
+| `cases/events.json` | The last log events of the core and the facade, filters, reading on, a core that cannot answer, agent tokens. |
+| `cases/backup.json` | The backup state and a run, the retention in force, no route to the recovery key. |
 
-100 cases in all, in 10 files. `npm test` in `contracts/` replays every one against `admin-api-reference.mjs`. `node scripts/gen-admin-api.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-admin-api.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
+How many cases each file holds is in the [case counts](../../README.md#case-counts). `npm test` in `contracts/` replays every one against `admin-api-reference.mjs`. `node scripts/gen-admin-api.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-admin-api.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
 
 ## Terms
 

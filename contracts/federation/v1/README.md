@@ -18,16 +18,16 @@ It builds on three contracts and changes none of them: the catch-up model of [co
 | `schemas/request-auth.schema.json` | The authentication a federation request carries. |
 | `fixtures/examples.json` | A golden event of each kind, the pages, the request authentication and the registry data, three events a reader must tolerate and 41 documents the schemas must refuse (among them instance ids that UTF-16 and code-point order sort differently). |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
-| `cases/envelope.json` | 11 cases: the envelope, the origin and its sequence, the kinds, what is refused (a bad id, an unknown origin, a secret, a kind that never leaves its instance, another Deployment), duplicates. |
-| `cases/conflict.json` | 15 cases: a conflict rule of each kind, a tombstone and its replay, and the check that 25 random orders of the same events give one state. |
-| `cases/catchup.json` | 7 cases: chunked catch-up, the bounds of a page, a bad cursor, an expired cursor and the snapshot that follows, what a snapshot keeps. |
-| `cases/auth.json` | 9 cases: an unauthenticated peer, a peer of another Deployment, an unknown or revoked instance, a bad signature, a wrong audience, a stale timestamp, a replayed nonce, an answer signed by the wrong key. |
-| `cases/revocation.json` | 8 cases: revocation reaching a peer, the 3600-second bound at its edge, a partition, a peer that converges with one peer, a peer with no peers, a credential at an isolated peer. |
-| `cases/compat.json` | 7 cases: an older peer meeting a newer field, a newer kind and a newer operation, a different major, a different draft, two released versions. |
-| `cases/attempts.json` | 6 cases: the attempt record carried with every field, revisions out of order, a partition with two acceptances, and the pointer to a winner whose record has not arrived. |
-| `cases/retire.json` | 8 cases: retirement with and without the owner confirmation, the acknowledgement of a remaining peer, the wipe and what it leaves, a peer retired while out of reach. |
+| `cases/envelope.json` | The envelope, the origin and its sequence, the kinds, what is refused (a bad id, an unknown origin, a secret, a kind that never leaves its instance, another Deployment), duplicates. |
+| `cases/conflict.json` | A conflict rule of each kind, a tombstone and its replay, and the check that 25 random orders of the same events give one state. |
+| `cases/catchup.json` | Chunked catch-up, the bounds of a page, a bad cursor, an expired cursor and the snapshot that follows, what a snapshot keeps. |
+| `cases/auth.json` | An unauthenticated peer, a peer of another Deployment, an unknown or revoked instance, a bad signature, a wrong audience, a stale timestamp, a replayed nonce, an answer signed by the wrong key. |
+| `cases/revocation.json` | Revocation reaching a peer, the 3600-second bound at its edge, a partition, a peer that converges with one peer, a peer with no peers, a credential at an isolated peer. |
+| `cases/compat.json` | An older peer meeting a newer field, a newer kind and a newer operation, a different major, a different draft, two released versions. |
+| `cases/attempts.json` | The attempt record carried with every field, revisions out of order, a partition with two acceptances, and the pointer to a winner whose record has not arrived. |
+| `cases/retire.json` | Retirement with and without the owner confirmation, the acknowledgement of a remaining peer, the wipe and what it leaves, a peer retired while out of reach. |
 
-71 cases in all, in 8 files. `npm test` in `contracts/` replays every one. `node scripts/gen-federation.mjs --check` fails when the generated files differ from what the sources produce.
+How many cases each file holds is in the [case counts](../../README.md#case-counts). `npm test` in `contracts/` replays every one. `node scripts/gen-federation.mjs --check` fails when the generated files differ from what the sources produce.
 
 ## Terms
 

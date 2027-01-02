@@ -19,11 +19,11 @@
     failed verdict stays red. When the labels or the reviews cannot be read, the jobs run. Pushes to `main`, nightly
     runs and manual runs read neither.
   - Adding any label starts the workflows again on the same head; removing one starts nothing, and the results at the
-    head stay (Issue #472). Adding `mutation` or `full-ci` cancels the run in progress; any other label's run waits for
+    head stay. Adding `mutation` or `full-ci` cancels the run in progress; any other label's run waits for
     it. A push cancels both. A run for an added label is never skipped as a whole: a skipped job reports success on the
     same context, and would cover a failed or waiting `mutation-all`.
 - A run that a label started takes over the test verdict an earlier run posted for the same head and component, and runs
-  only the mutation jobs (Issue #455): the `scope` job's `inherit` step (core, reader-backend and `CI` have it in their one test job) writes the output `inherited_tests`, the test
+  only the mutation jobs: the `scope` job's `inherit` step (core, reader-backend and `CI` have it in their one test job) writes the output `inherited_tests`, the test
   job skips its test steps, and its verdict reads `tests=N mutation=on inherited`. It does so only when the newest
   verdict of that head is green with tests above 0 and the test job's own status is not red; otherwise the tests run.
   Capture, coverage and processing run their mutants in the test job, which then still sets up its environment.
@@ -47,26 +47,25 @@
   `MUTATION_ROTATE=i/n` runs every n-th mutant from the i-th, so a nightly that moves i each night covers the set in n
   nights; `MUTATION_SAMPLE=off` turns the sample off.
   If nothing is selected, no mutation shards start.
-- In core, a pull request runs one `test` job and at most one job per mutant set (Issue #401). The `test` job decides
+- In core, a pull request runs one `test` job and at most one job per mutant set. The `test` job decides
   the scope, runs lint, the tests and the start-up check, counts the selected mutants and posts the verdict. Then
   `mutation-changed` runs the `mutation.py` mutants and `jobs-mutation-changed` the `mutation-jobs.py` ones, each with
   one install and one control run; a set with nothing selected starts no job. A selection of more than 300 or 200
   mutants, which would not fit in 45 minutes, runs in the shards instead; the same limits apply with `full-ci`, while
   nightly and manual runs always use the shards. The
   verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those.
-- In reader-backend, a pull request runs one `test` job and two mutation jobs (Issue #401). The `test` job decides the
+- In reader-backend, a pull request runs one `test` job and two mutation jobs. The `test` job decides the
   scope, runs lint, the tests, the interop harness and the app test endpoint, checks whether any mutant is selected and
   posts the verdict. Then `mutation-1` and `mutation-2` each run half of the selected mutants, with one install and one control run; with
   nothing selected neither starts. The whole set in one job would pass 45 minutes. `full-ci`, nightly and manual runs
   use the same two jobs. The verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those.
-- In `CI` (the Reader), a pull request runs one `reader` job, the image build and at most one set of mutation jobs
-  (Issue #401). The `reader` job decides the scope, runs lint, the tests, the build and the end-to-end tests, counts the
+- In `CI` (the Reader), a pull request runs one `reader` job, the image build and at most one set of mutation jobs.
+  The `reader` job decides the scope, runs lint, the tests, the build and the end-to-end tests, counts the
   selected mutants and posts the verdict. Up to 60 mutants run in `reader-mutation-changed`, with one install and one
   control run; more, which would not fit in 45 minutes, run in twelve shards that `reader-mutation` judges. A changed
   Reader test selects every mutant, so it means the shards. Nightly and manual runs always use the shards. The gate waits
   for the one job the verdict names. The other components still have separate `scope` jobs, and contracts a `plan` job.
-- In the connector, the four mutation shards `mutation-1` to `mutation-4` gate a labelled pull request the same way (Issue
-  #554): the test verdict names them when the run starts them, and each ends by re-evaluating the gate.
+- In the connector, the four mutation shards `mutation-1` to `mutation-4` gate a labelled pull request the same way: the test verdict names them when the run starts them, and each ends by re-evaluating the gate.
 - In the contracts scripts and the Reader's (`contracts/scripts/lib/select-changed.mjs`), a pull request whose
   selection of every mutant comes only from a changed mutation script (a `mutation*` file in `scripts/`, its own file
   outside the mutant list included) runs a sample: what the rest of the change selects, the list entries the change

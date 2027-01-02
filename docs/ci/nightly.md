@@ -2,8 +2,7 @@
 
 - The mutation workflows (`CI`, `core`, `connector`, `contracts`, `reader-backend`, `capture`, `coverage`,
   `processing`) have a schedule.
-- **The sets take turns, because together they need more hours than one night has** (an owner decision, Issue
-  #384). `core` starts on the odd days of the month, every other set on the even ones, all between 22:05 and 23:50 UTC.
+- **The sets take turns, because together they need more hours than one night has** (an owner decision). `core` starts on the odd days of the month, every other set on the even ones, all between 22:05 and 23:50 UTC.
   After a 31st `core` runs two nights in a row, since the 1st is odd too, and the others wait one night more.
 - A nightly run executes the guarded mutants and a seventh of the others. The guarded mutants are listed in
   `.github/ci/guarded-mutation/<script>.yml`, one file per mutation script: security and authentication, authority, destructive or irreversible logic, and
@@ -15,7 +14,7 @@
   leaves the rest to this rotation. For the contracts, whole guarded scripts run, and device management runs one
   seventh of its set by the day.
 - Nightly mutation results are advisory: the jobs do not fail the workflow, and `gate` does not read them.
-- Core's 24 shards share one control run (Issue #127): the job `mutation-map` runs the unmutated suite once and keeps which
+- Core's 24 shards share one control run: the job `mutation-map` runs the unmutated suite once and keeps which
   tests reach which line, and each shard reads that map. Before, every shard did the same 18 to 30 minutes itself. A shard
   refuses a map of another tree. When the control run is red or not done in 40 minutes, `mutation-map` is red, no shard
   starts, and that nightly run is red too.
@@ -25,10 +24,10 @@
 - A nightly on the commit that the same workflow's last finished nightly (green or red) already tested skips every
   job and ends within minutes: its `scope` job or step runs `scripts/schedule_moved.py`, which reads the workflow's scheduled
   runs from the forge API and answers `run=false`. A cancelled or skipped nightly tested nothing and does not count, nor
-  does a failed one whose tests or shared control run were red, since it judged no mutant for them (Issue #627); a
+  does a failed one whose tests or shared control run were red, since it judged no mutant for them; a
   different commit, no finished nightly, or any error runs the set in full.
 - A manual run (`workflow_dispatch`) runs every mutant. It is advisory: it posts neither a verdict nor `gate`, on `main`
-  or on a pull request's branch, so it can turn the gate neither green nor red (Issue #419).
+  or on a pull request's branch, so it can turn the gate neither green nor red.
 - Every mutant must be classified in its script's file there (guarded, unsure or not_guarded), or be in
   `.github/ci/guarded-mutation-baseline.txt`. A new mutant is classified in the pull request that adds it, or
   the component workflow's guarded-mutation check step fails. Check before you push:

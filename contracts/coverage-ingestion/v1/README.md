@@ -2,7 +2,7 @@
 
 How mobile coverage observations reach a full Backend, and how the full peers of one Deployment converge on the same raw records. Three entry points: a **native** MECON client that uploads on its own and retries durably; an **unmodified third-party mapping app** (MeshMapper) whose custom HTTP forwarding feeds a compatibility route; and the **stateless Cloud Proxy** that forwards both upload routes without keeping anything. One federation read, between same-Deployment peers only.
 
-**Status: draft, version `1.0.0-draft.2`.** Draft 2 adds group commit (section 4.1) and the storage layout of section 7.7, both accepted with ADR-025 (owner, 7 December 2026); they change no answer a client sees. Interface and synthetic conformance only. No Backend serves it: nothing in `capture/`, `reader-backend/` or any other directory implements it, and the only code that runs the cases is a fake Deployment in `contracts/`. Statements marked **(verified)** were read in the pinned upstream files of section 5.1; statements marked **(inferred)** were not, and say what they rest on. The fixtures are synthetic: every coordinate, key and identifier is made up.
+**Status: draft, version `1.0.0-draft.2`.** Draft 2 adds group commit (section 4.1) and the storage layout of section 7.7, both accepted with ADR-025 (owner, 7 December 2026); they change no answer a client sees. Implemented, not deployed: the [`coverage/`](../../../coverage/README.md) service serves its ingest, compatibility and catch-up routes and runs the cases in its own tests, beside the fake Deployment in `contracts/`. No Backend runs it yet. Statements marked **(verified)** were read in the pinned upstream files of section 5.1; statements marked **(inferred)** were not, and say what they rest on. The fixtures are synthetic: every coordinate, key and identifier is made up.
 
 | File | What it is |
 | --- | --- |
@@ -11,9 +11,9 @@ How mobile coverage observations reach a full Backend, and how the full peers of
 | `rules.json` | The numbered rules the cases exercise (section 11). |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
 | `cases/world.json` | The made-up world the cases run in: two Deployments, four peers, their sources and credential handles. A handle names a credential the fake knows; it is not a secret. |
-| `cases/ingestion.json` | 20 cases: credentials, consent, attribution, isolation, bounds, partial acceptance, durable acknowledgment, backpressure, failover duplicates, offline replay, native item rules, retention, the contact key, credential scope, who reads, tombstone retention. |
-| `cases/adapter.json` | 10 cases: the compatibility route and the mapping of every upstream item type. |
-| `cases/federation.json` | 11 cases: pages, cursors, convergence, tombstones, source retirement, retention, conflicts. |
+| `cases/ingestion.json` | Credentials, consent, attribution, isolation, bounds, partial acceptance, durable acknowledgment, backpressure, failover duplicates, offline replay, native item rules, retention, the contact key, credential scope, who reads, tombstone retention. |
+| `cases/adapter.json` | The compatibility route and the mapping of every upstream item type. |
+| `cases/federation.json` | Pages, cursors, convergence, tombstones, source retirement, retention, conflicts. |
 | `fixtures/native-request.json` | A native batch of four observations. |
 | `fixtures/native-response.json` | Its answer. |
 | `fixtures/native-response-partial.json` | An answer with a rejected item and a duplicate. |

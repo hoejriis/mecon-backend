@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Check the relative links of the Markdown files: docs/ and every *.md in the repository.
 
-A link is checked when it is relative (no scheme, not a mailto, not only a fragment): its path must exist,
-resolved from the file that holds it. With --anchors, a fragment on a Markdown target must also match a heading
-there (the forge's slug rule: lower case, punctuation dropped, spaces to hyphens). Links inside code spans and
+A link is checked when it is relative (no scheme, not a mailto): its path must exist, resolved from the file that
+holds it. With --anchors, a fragment on a Markdown target, or alone for the same file, must also match a heading there (the forge's slug rule: lower case, punctuation dropped, spaces to hyphens). Links inside code spans and
 fenced blocks are ignored.
 
 Two more rules cover absolute links, in every tracked Markdown file and *.service file, code blocks included:
@@ -12,7 +11,9 @@ allowed only under /<owner>/<repo>/issues, /pulls, /actions or /releases; a link
 github.com/hoejriis/mecon-backend/blob|tree/main/<path> must name a path that exists in the tree (and, with
 --anchors, a heading for a fragment on a Markdown file).
 
-Two more rules keep numbers that go stale out of the prose, so they cannot creep back. A contract draft number
+Three more rules keep numbers that go stale out of the prose, so they cannot creep back. An Issue or pull request
+number (`#` and digits) may not appear in the text of a Markdown file, except a CHANGELOG: a document says the
+behaviour, not the ticket. A contract draft number
 (`draft.<n>`, as in `1.0.0-draft.4`) may appear in a Markdown file only under contracts/: elsewhere a document links
 the contract and says draft or frozen. A date written as 2026-12-24 may not appear in a Markdown file under docs/,
 except in a file that declares itself a historical record with a line starting `**Historical record.**` or in a
@@ -39,6 +40,7 @@ SELF = re.compile(r"https?://github\.com/hoejriis/mecon-backend/(blob|tree)/main
 DRAFT_NUMBER = re.compile(r"\bdraft\.[0-9]", re.IGNORECASE)
 ISO_DATE = re.compile(r"(?<![0-9])20[0-9][0-9]-[0-9][0-9]-[0-9][0-9](?![0-9])")
 HISTORICAL = re.compile(r"^\*\*Historical record\.\*\*", re.MULTILINE)
+TRACKER = re.compile(r"(?<![\w&/])#[0-9]{1,5}\b|\b(?:Issue|PR|pull request) [0-9]{1,5}\b")
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
 
 
@@ -107,13 +109,17 @@ def absolute_problems(text: str, root: Path, check_anchors: bool = False) -> lis
 
 
 def number_problems(text: str, rel: str) -> list[tuple[int, str]]:
-    """Draft numbers outside contracts/ and dates in docs/, for the Markdown file at repository-relative path `rel`."""
+    """Draft numbers outside contracts/, dates in docs/ and tracker numbers, for the Markdown file at repository-relative path `rel`."""
     parts = rel.split("/")
     found: list[tuple[int, str]] = []
     if not rel.endswith(".md"):
         return found
     check_drafts = parts[0] != "contracts"
     check_dates = parts[0] == "docs" and not parts[-1].upper().startswith("CHANGELOG") and not HISTORICAL.search(text)
+    if not parts[-1].upper().startswith("CHANGELOG"):
+        for n, line in strip_code(text):
+            if TRACKER.search(re.sub(r"\]\([^)]*\)", "]", line)):
+                found.append((n, "tracker number in prose: say the behaviour it explains"))
     for n, line in enumerate(text.splitlines(), 1):
         if check_drafts and DRAFT_NUMBER.search(line):
             found.append((n, "contract draft number outside contracts/: link the contract and say draft or frozen"))
@@ -130,10 +136,10 @@ def main(argv: list[str]) -> int:
         for n, line in strip_code(md.read_text(encoding="utf8")):
             for m in LINK.finditer(line):
                 target = m.group(1) or m.group(2)
-                if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith(("#", "//")):
+                if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("//"):
                     continue
                 path_part, _, frag = target.partition("#")
-                resolved = (md.parent / unquote(path_part)).resolve()
+                resolved = (md.parent / unquote(path_part)).resolve() if path_part else md.resolve()
                 checked += 1
                 rel = md.relative_to(ROOT)
                 if not resolved.exists():

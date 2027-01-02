@@ -1,6 +1,6 @@
 # The guarded mutants: what the nightly mutation runs cover
 
-One file per mutation script, `<script>.yml`, so a change to one script's list does not touch the others (Issue #403).
+One file per mutation script, `<script>.yml`, so a change to one script's list does not touch the others.
 They replace the single `.github/ci/guarded-mutation.yml`.
 
 **Rule (owner):** mutation testing runs only where the testing rules require it. On pull requests that is the changed

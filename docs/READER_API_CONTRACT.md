@@ -520,7 +520,7 @@ The two are independent: an Instance Admin who owns no fleet has `admin` and not
 
 ## Device assignment offers (M8 draft)
 
-**Draft, additive, target, not built.** Part of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 19 cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.assignment_offers`. The calls between the facade and a core are published (reader-core draft 23, session lookup draft 14); neither side serves them yet.
+**Draft, additive, built in part.** Part of the OpenAPI document. The facade does not serve it. The public core has the list and the decline, behind `[assignment_offers]`, and not the accept; the hosted Backend has the routes, and whether the production session reports the capability is not recorded here. A reference model in `contracts/` executes the 19 cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The facade answers 404 after the session and never advertises `capabilities.assignment_offers`. The calls between the facade and a core are published in reader-core and the session lookup.
 
 A Fleet Owner gives a device to a person by offering it to their account, and the person accepts the offer. This section is the person's half: listing the offers made to their own account and accepting or declining one, so that a client signed in only to the Reader API can be given a Companion without any other interface. The Fleet Owner's half (making and withdrawing an offer) belongs to device management (see "Not established").
 
@@ -773,7 +773,7 @@ The member is the one that already exists, optional and `null` or absent where t
 
 **Cases.** `diagnostics-01` to `diagnostics-16` (`cases/diagnostics.json`). They cannot pin the bound to the byte, since a runner chooses the JSON encoding.
 
-**Not established.** The facade and the public core serve `POST /diagnostics` and the request ids in tests only, on no deployment; no operation reads the records back yet (Issue #442). No app implements either rule yet, and no reference model executes the cases.
+**Not established.** The facade and the public core serve `POST /diagnostics` and the request ids in tests only, on no deployment; no operation reads the records back yet. No app implements either rule yet, and no reference model executes the cases.
 
 ## Events and synchronization
 

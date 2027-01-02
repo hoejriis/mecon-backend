@@ -204,6 +204,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   leaves the rest to this rotation. For the contracts, whole guarded scripts run, and device management runs one
   seventh of its set by the day.
 - Nightly mutation results are advisory: the jobs do not fail the workflow, and `gate` does not read them.
+- Core's 24 shards share one control run (Issue #127): the job `mutation-map` runs the unmutated suite once and keeps which
+  tests reach which line, and each shard reads that map. Before, every shard did the same 18 to 30 minutes itself. A shard
+  refuses a map of another tree. When the control run is red or not done in 40 minutes, `mutation-map` is red, no shard
+  starts, and that nightly run is red too.
 - Scheduled and manual runs put their mutation shards on the runners labelled `nightly` (two of the shared pool's runners),
   so advisory work holds at most two slots. A newer scheduled run of a workflow cancels an older one that is still
   waiting or running.

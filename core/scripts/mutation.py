@@ -60,6 +60,8 @@ A mutant runs only the tests that reach the lines it edits: the control run reco
 (scripts/mutation_cov.py), and a mutant is tried with those node ids. An edit no test is recorded to reach falls back to
 the selection above and prints "fallback: no coverage for <file>:<lines>". Every result line names the tests run (their
 count and the first few). --all-tests (or MUTATION_ALL_TESTS=1) runs the whole selection for every mutant instead.
+--save-map FILE makes the control run alone and writes its map; MUTATION_MAP=FILE reads it in place of a control run, so
+the shards of one run share one (mutation_cov.load_map refuses a map of another tree or of other tests).
 """
 import filecmp
 import os
@@ -2785,10 +2787,28 @@ def mutant_tests(m, cmap, own):
     return tests, note
 
 
+def save_control_map(path):
+    """The control run alone: its map goes to ``path`` for the shards (MUTATION_MAP), and only when it passed."""
+    with tempfile.TemporaryDirectory() as tmp:
+        key = mutation_cov.tree_key(ROOT, SRC, base_targets())
+        rc, out, cmap, why = mutation_cov.control_run(ROOT, SRC, base_targets(), RUN_TIMEOUT_S, tmp)
+    if rc != 0 or cmap is None:
+        print("control run FAILED; no map was written\n" + (out[-3000:] if rc != 0 else why))
+        return 1
+    mutation_cov.save_map(path, cmap, key)
+    print(f"control run passed; coverage map of {len(cmap)} source files written")
+    return 0
+
+
 def main(argv):
     if hasattr(sys.stdout, "reconfigure"):  # a test may pass a StringIO
         sys.stdout.reconfigure(line_buffering=True)  # each mutant's line as it ends: a job killed at its time limit keeps its log
     argv, all_tests = mutation_cov.all_tests_wanted(argv)
+    if argv[:1] == ["--save-map"]:
+        if len(argv) != 2:
+            print("usage: mutation.py --save-map FILE")
+            return 2
+        return save_control_map(argv[1])
     count_only = "--count" in argv
     wanted = set(a for a in argv if a != "--count")
     unknown = wanted - {m[0] for m in MUTANTS}
@@ -2811,8 +2831,15 @@ def main(argv):
         return 0
     survived = []
     with tempfile.TemporaryDirectory() as tmp:
-        cmap = None
-        if all_tests:
+        cmap, shared = None, os.environ.get(mutation_cov.ENV_MAP)
+        if shared and not all_tests:  # another job of this run made the control run, on this very tree
+            try:
+                cmap = mutation_cov.load_map(shared, mutation_cov.tree_key(ROOT, SRC, base_targets()))
+            except (OSError, ValueError, KeyError, EOFError) as e:
+                print(f"no usable control run in {shared}, no mutant was tried: {type(e).__name__}: {e}")
+                return 1
+            rc, out = 0, ""
+        elif all_tests:
             rc, out = run_tests()
         else:  # the control run is the same suite run, under the plugin that records which tests reach which lines
             rc, out, cmap, why = mutation_cov.control_run(ROOT, SRC, base_targets(), RUN_TIMEOUT_S, tmp)
@@ -2821,7 +2848,8 @@ def main(argv):
         if rc != 0:
             print("control run FAILED; no mutant was tried\n" + out[-3000:])
             return 1
-        print("control run passed" + ("" if all_tests else f"; coverage map of {len(cmap or {})} source files"))
+        print("control run passed" + (" in the job that made the map" if cmap is not None and shared else "")
+              + ("" if all_tests else f"; coverage map of {len(cmap or {})} source files"))
         for m in todo:
             mid, desc, default_file, edits = m[:4]
             own = m[4] if len(m) > 4 else None

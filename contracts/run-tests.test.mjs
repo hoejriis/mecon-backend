@@ -45,17 +45,20 @@ test('a restricted mutant runs only the listed tests', () => fixture(async (runn
   assert.deepEqual(onlyG.named, ['uses g']);
 }));
 
-// A test file whose tests write their name to a log, so that the runs a mutant had can be read back.
+// A test file whose tests write their name to a log, so that the runs a mutant had can be read back. Each test is given as
+// [name, its duration in ms, its body]. The runner is told the duration, and no test takes that long: an order that
+// depended on measured time would change on a loaded machine (Issues #575 and #608).
 const logged = async (tests, fn, opts) => {
   const dir = mkdtempSync(join(tmpdir(), 'order-fixture-'));
   try {
     const log = join(dir, 'log');
     writeFileSync(join(dir, 'src.mjs'), 'export const broken = "";\n');
     writeFileSync(join(dir, 'fixture.test.mjs'), `import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { appendFileSync } from 'node:fs';\nimport { broken } from './src.mjs';\n` +
-      `const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });\nlet warm = false;\n` +
+      `let warm = false;\n` +
       `appendFileSync(${JSON.stringify(log)}, '|');\n` +
-      tests.map(([name, ms, body = '']) => `test('${name}', async () => { appendFileSync(${JSON.stringify(log)}, '${name} '); await sleep(${ms}); ${body} assert.ok(!broken.split(',').includes('${name}')); });\n`).join(''));
-    const runner = makeTestRunner('fixture.test.mjs', opts);
+      tests.map(([name, , body = '']) => `test('${name}', async () => { appendFileSync(${JSON.stringify(log)}, '${name} '); ${body} assert.ok(!broken.split(',').includes('${name}')); });\n`).join(''));
+    const durations = new Map(tests.map(([name, ms]) => [name, ms]));
+    const runner = makeTestRunner('fixture.test.mjs', { durationOf: (name) => durations.get(name), ...opts });
     const control = await runner(dir);
     assert.equal(control.status, 0, control.out);
     const mutant = async (broken, o) => {
@@ -86,6 +89,14 @@ test('a mutant stops at the first run that fails, and that test runs first among
   const next = await mutant('dear three');
   assert.deepEqual(next.runs, ['cheap one cheap two', 'dear three']);
 }));
+
+test('with no durations given, a test is planned with the time it took', () => logged(
+  [['quick', 0], ['slow', 0, 'await new Promise((r) => { setTimeout(r, 300); });']], async (mutant) => {
+    const r = await mutant('none of them');
+    // Load can only lengthen a test. `slow` takes 300 ms or more, so it is too dear to share a run until the file takes 15 s.
+    assert.ok(r.runs.includes('slow'), JSON.stringify(r.runs));
+    assert.ok(!r.runs.some((x) => x.includes('quick') && x.includes('slow')), JSON.stringify(r.runs));
+  }, { durationOf: undefined }));
 
 test('a near-free test slowed past the share of the control run still runs with the cheap ones', () => logged([['dear one', 230], ['cheap one', 25], ['dear two', 160], ['cheap two', 0], ['dear three', 300]], async (mutant) => {
   const r = await mutant('dear one');

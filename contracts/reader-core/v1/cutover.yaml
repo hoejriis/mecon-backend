@@ -1,0 +1,63 @@
+# The cutover from the hosted Backend: which session-lookup capability each operation belongs to, and which Issue makes the
+# public core serve it. `node reader-core-cutover.mjs` in contracts/ prints the cases each Issue must pass; the test
+# reader-core-cutover.test.mjs fails when an operation or a case has no place here.
+
+# The Issues in the order they are served. A case belongs to the latest Issue among its operations, because it passes
+# only when all of them are served. `served`: in the public core already.
+order: [served, 611, 612, 614, 615, 644]
+
+operations:
+  # Sign-in and health. No capability names them: the session lookup answers only once a caller is signed in.
+  getHealth: {capability: null, issue: served}
+  startLogin: {capability: null, issue: served}
+  pollLogin: {capability: null, issue: served}
+  approveLogin: {capability: null, issue: served}
+  confirmLogin: {capability: null, issue: served}
+  logout: {capability: null, issue: served}
+  listDevices: {capability: devices, issue: served}
+  # The conversation routes are in the core; nothing stores messages for them to read yet.
+  listIdentities: {capability: messaging, issue: 611}
+  listConversations: {capability: messaging, issue: 611}
+  getConversation: {capability: messaging, issue: 611}
+  markConversationRead: {capability: messaging, issue: 611}
+  listMessages: {capability: messaging, issue: 611}
+  listContacts: {capability: messaging, issue: 611}
+  listChannels: {capability: messaging, issue: 611}
+  readEvents: {capability: events, issue: 611}
+  createSendAttempt: {capability: send, issue: 612}
+  getSendAttempt: {capability: send, issue: 612}
+  # Recorded by Issue 612, offered to a client when Issue 644 reports the capability.
+  reportLocalSend: {capability: send_extensions, issue: 612}
+  getSendOptions: {capability: send_extensions, issue: 644}
+  listAssignmentOffers: {capability: assignment_offers, issue: 614}
+  acceptAssignmentOffer: {capability: assignment_offers, issue: 614}
+  declineAssignmentOffer: {capability: assignment_offers, issue: 614}
+  addContact: {capability: contact_channel_writes, issue: 615}
+  updateContact: {capability: contact_channel_writes, issue: 615}
+  removeContact: {capability: contact_channel_writes, issue: 615}
+  listChannelCatalogue: {capability: contact_channel_writes, issue: 615}
+  addChannel: {capability: contact_channel_writes, issue: 615}
+  leaveChannel: {capability: contact_channel_writes, issue: 615}
+  createChannelInvite: {capability: contact_channel_writes, issue: 615}
+  getDeviceWrite: {capability: contact_channel_writes, issue: 615}
+  getPushKey: {capability: web_push, issue: 615}
+  listPushSubscriptions: {capability: web_push, issue: 615}
+  createPushSubscription: {capability: web_push, issue: 615}
+  deletePushSubscription: {capability: web_push, issue: 615}
+  testPushSubscription: {capability: web_push, issue: 615}
+  getPushPreferences: {capability: web_push, issue: 615}
+  updatePushPreferences: {capability: web_push, issue: 615}
+  createReport: {capability: reports, issue: 615}
+  # No capability names the next six: a core that does not offer them answers 404. Each is a switch of the core's
+  # configuration.
+  createLease: {capability: null, issue: served}
+  listLeaseKeys: {capability: null, issue: served}
+  endpointCatalogue: {capability: null, issue: served}
+  endpointIdentity: {capability: null, issue: served}
+  issueEndpointGrant: {capability: null, issue: served}
+  acceptEndpointGrant: {capability: null, issue: served}
+
+# Cases whose operations do not show what they check.
+cases:
+  extensions-01: {issue: 612, why: 'which identity is primary and which may send; Issue 612 supplies both'}
+  extensions-16: {issue: 644, why: 'a send that names a region scope'}

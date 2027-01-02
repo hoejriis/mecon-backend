@@ -30,7 +30,7 @@ from mecon_reader_backend.ports import (Caller, CoreError, EventBatch, LoginAppr
 from mecon_reader_backend.reader_core_schemas import OPERATIONS, SCHEMAS, MAJOR_VERSION
 from core_replay import ADAPTER, CoreReplay
 from stub_core import respond, serve
-from stub_reader_core import CORE, SERVED_OPS, StubReaderCore, world_from_core_description
+from stub_reader_core import CORE, StubReaderCore, world_from_core_description
 from test_http_lookup import Scripted, answer
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -124,7 +124,7 @@ def test_most_case_requests_go_through_the_adapter():
     invalid = [s for s in steps if s["request"].get("invalid")]
     assert len(steps) - len(invalid) > 3 * len(invalid)
     used = {s["request"]["operation"] for s in steps if not s["request"].get("invalid")}
-    assert used == SERVED_OPS, sorted(SERVED_OPS ^ used)
+    assert used == set(CORE.ops), sorted(set(CORE.ops) ^ used)
 
 
 @pytest.mark.parametrize("case_id,step,pointer,wrong", [
@@ -283,6 +283,11 @@ INVOCATIONS = [
     ("update_push_preferences", (C, {"muted_conversation_ids": ["cnv_1"], "expected_revision": 0}), {},
      "updatePushPreferences", {"caller": REF, "request": {"muted_conversation_ids": ["cnv_1"], "expected_revision": 0}}),
     ("create_report", (C, REPORT_REQUEST), {}, "createReport", {"caller": REF, "request": REPORT_REQUEST}),
+    ("list_assignment_offers", (C,), {}, "listAssignmentOffers", {"caller": REF}),
+    ("accept_assignment_offer", (C, "aoff_1", "key-1"), {}, "acceptAssignmentOffer",
+     {"caller": REF, "offer_id": "aoff_1", "idempotency_key": "key-1"}),
+    ("decline_assignment_offer", (C, "aoff_1", "key-1"), {}, "declineAssignmentOffer",
+     {"caller": REF, "offer_id": "aoff_1", "idempotency_key": "key-1"}),
     ("endpoint_catalogue", ("full",), {}, "endpointCatalogue", {"form": "full"}),
     ("endpoint_identity", ("n1-ep-local", "reader.example.test"), {}, "endpointIdentity",
      {"nonce": "n1-ep-local", "host": "reader.example.test"}),
@@ -299,7 +304,7 @@ def test_every_operation_sends_its_body_with_the_service_token(tmp_path, caplog)
     got, seen = run(calls(tmp_path, [unavailable] * len(INVOCATIONS),
                           [(m, a, k) for m, a, k, _, _ in INVOCATIONS]), bound=60)
     assert got == [UNAVAILABLE] * len(INVOCATIONS)
-    assert {op for *_, op, _ in INVOCATIONS} == SERVED_OPS
+    assert {op for *_, op, _ in INVOCATIONS} == set(CORE.ops)
     for (method, _, _, op_id, body), req in zip(INVOCATIONS, seen):
         assert (req["method"], req["path"]) == (OPERATIONS[op_id]["method"], OPERATIONS[op_id]["path"]), method
         assert req["headers"]["authorization"] == "Bearer " + TOKEN
@@ -559,6 +564,8 @@ def r(code, retryable=False, **extra):
 
 OVER_BUDGET = fixture("refusal-over-budget.json")
 
+OFFER_CLOSED = ["conflict", "offer_expired", "offer_answered", "offer_withdrawn"]
+OFFER_ACCEPT_ONLY = ["offer_authority_lost", "device_assigned", "user_not_in_fleet", "assignment_limit", "device_busy"]
 REFUSALS = {
     "403 session_ended": ("list_devices", (C, None, 50), 403, r("session_ended"),
                           ("forbidden", "session_ended", False, None)),
@@ -582,6 +589,12 @@ REFUSALS = {
                                 ("not_found", "not_found", False, None)),
     "404 not_found on leases": ("list_lease_keys", (C,), 404, r("not_found"), ("not_found", "not_found", False, None)),
     "409 conflict": ("create_send_attempt", (C, SEND), 409, r("conflict"), ("conflict", "conflict", False, None)),
+    **{f"409 {code} on an accept": ("accept_assignment_offer", (C, "aoff_1", "k"), 409, r(code), ("conflict", code, False, None))
+       for code in OFFER_CLOSED + OFFER_ACCEPT_ONLY},
+    **{f"409 {code} on a decline": ("decline_assignment_offer", (C, "aoff_1", "k"), 409, r(code), ("conflict", code, False, None))
+       for code in OFFER_CLOSED},
+    **{f"409 {code} on a decline is malformed": ("decline_assignment_offer", (C, "aoff_1", "k"), 409, r(code), UNAVAILABLE)
+       for code in OFFER_ACCEPT_ONLY},
     "410 cursor_expired": ("read_events", (C, "evc_1", 0.0), 410, r("cursor_expired"),
                            ("gone", "cursor_expired", False, None)),
     "422 invalid cursor": ("list_devices", (C, "cur_x", 50), 422, r("invalid"), ("invalid", "invalid", False, None)),

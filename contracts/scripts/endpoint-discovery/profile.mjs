@@ -5,7 +5,7 @@ const R = (id, text) => ({ id, text });
 const profile = {
   contract: 'mecon-endpoint-discovery',
   version: CONTRACT_VERSION,
-  status: 'Draft, interface only; target, not built. No client, Backend or Proxy implements it.',
+  status: 'Draft, implemented in part, not deployed: the README says what the public core, the facade and the web Reader do.',
   builds_on: {
     reader_api: 'mecon-reader-api/1',
     session_lookup: 'mecon-session-lookup/1',

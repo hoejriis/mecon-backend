@@ -36,7 +36,7 @@ The observation cases add one expectation to the Reader API's format: `ids`, a l
 - A stream continuing from a snapshot's cursor.
 - A session ended on the server.
 - A user without the grant: 403 from every operation. A user with the grant and nothing to see: 200 and empty, never 403.
-- A malformed `scope` or `limit`: 422 `invalid`. Two rules about it have no case, because the checker refuses them: an absent `scope` is the same 422, and a caller without the grant gets its 403 first.
+- A malformed or absent `scope`, or a malformed `limit`: 422 `invalid` (`observations-15`). A caller without the grant gets its 403 first, whatever the query says (`observations-10`).
 - An Instance Admin: no role widens the scope.
 - The observer list read in pages.
 - Observer ids scoped to the caller: two fleets' members get different ids for one public observer; one member's ids agree across the list, the snapshot, the stream and a second session; ids show no counter and do not share a form with a reception's `event_id`, `reception_id` or `packet_correlation_id`.

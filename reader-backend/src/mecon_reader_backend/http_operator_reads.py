@@ -25,6 +25,7 @@ from typing import Any
 
 import httpx
 
+from .accesslog import outgoing
 from .core_schema import valid
 from .http_core import HttpReaderCore, caller_ref
 from .operator_read_schemas import OPERATIONS
@@ -68,7 +69,7 @@ class HttpOperatorReads:
 
     async def read(self, op: str, caller: Caller, args: dict[str, str]) -> dict[str, Any]:
         try:
-            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token()}
+            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token(), **outgoing()}
             req = self._io._client.build_request("POST", self.base_url + PATHS[op],
                                                  json={"caller": caller_ref(caller), **args}, headers=headers,
                                                  timeout=httpx.Timeout(self.timeout_s))

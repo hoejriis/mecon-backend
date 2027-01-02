@@ -170,6 +170,15 @@ unsure:
   - group: hold-token-touch
     ids: [hs8]
     reason: "token touched on accept; last-use bookkeeping"
+  - group: an-offer-answer-authority
+    ids: [an-a1, an-a2, an-a3, an-a4, an-a5, an-s1, an-s2, an-s3, an-s4]
+    reason: "authority: only the account a device is offered to sees and answers the offer, only while it is open, and no agent token does"
+  - group: an-offer-answer-once
+    ids: [an-k1, an-k2, an-k3, an-k4, an-u1, an-u2, an-m1]
+    reason: "authority: one answer per offer, audited, repeated only to the same caller for the same request"
+  - group: an-offer-capability-truth
+    ids: [an-c1, an-c2]
+    reason: "authority: the lookup never promises an accept the core cannot make, and a facade that does not know the capability is not sent it"
 not_guarded:
   - group: authority-update-detail
     ids: [au6, au8-au11, au18, au21, au23, au29, au30, au39, au40, au43, au45, au47-au52]

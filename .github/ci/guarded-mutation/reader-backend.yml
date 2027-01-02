@@ -4,6 +4,9 @@ component: reader-backend
 path: reader-backend/scripts/mutation.py
 kind: python
 guarded:
+  - group: access-line-content
+    ids: [al5, al6, al12]
+    reason: "security: a path or a query string, which can hold ids, search texts and tokens, never reaches the log"
   - group: csrf-origin-lookup
     ids: [c1-c9, a1]
     reason: "auth: CSRF token and Origin passed and checked on writes, bearer token asked from the lookup"
@@ -147,6 +150,9 @@ not_guarded:
   - group: app-diagnostics-relay-detail
     ids: [df5-df6]
     reason: "relay of the core's answer to a batch (the count, the 429); the core holds the limit"
+  - group: request-id
+    ids: [al1-al4, al7-al11, al13-al17]
+    reason: "the echo, form and forwarding of a request id, and the fields of an access line; correlation only, no rule depends on the value"
   - group: native-push-relay-detail
     ids: [nf4, nf6, nf8, nf9]
     reason: "relay of a native push token's answer and capability (status of a repeat and of a removal, the conflict code, the capability name); the core enforces authority again"

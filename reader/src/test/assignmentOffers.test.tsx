@@ -142,6 +142,7 @@ describe('Device assignment offers', () => {
   it.each([
     ['offer_authority_lost', 'The sender can no longer assign this device. You can only decline the offer.'],
     ['device_assigned', 'This device is now assigned to another account.'],
+    ['user_not_in_fleet', 'You are no longer a member of the fleet this device belongs to. You can only decline the offer.'],
   ])('on %s keeps the offer with a decline only', async (code, text) => {
     const b = backend();
     b.on('GET /assignment-offers', json(list(offer('o1', 'North companion one (synthetic)'))));
@@ -153,6 +154,26 @@ describe('Device assignment offers', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
     expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Decline' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['assignment_limit', 'You already have five devices, the most one account can have. Give one back before you accept this one.'],
+    ['device_busy', 'This device is being updated. Accept the offer again when the update has ended.'],
+  ])('on %s keeps the offer, does not repeat the accept by itself, and lets the person accept again', async (code, text) => {
+    const b = backend();
+    b.on('GET /assignment-offers', json(list(offer('o1', 'North companion one (synthetic)'))));
+    b.on('POST /assignment-offers/o1/accept', err(409, code));
+    await setup(b, { assignment_offers: 'available' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Accept' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm accept' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(b.count('POST /assignment-offers/o1/accept')).toBe(1);
+    expect(b.count('GET /assignment-offers')).toBe(1);
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Accept' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm accept' }));
+    await waitFor(() => expect(b.count('POST /assignment-offers/o1/accept')).toBe(2));
   });
 
   it('does not show another account\'s offer: a 404 on the list shows nothing', async () => {

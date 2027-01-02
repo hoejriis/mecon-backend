@@ -28,6 +28,7 @@ from typing import Any
 
 import httpx
 
+from .accesslog import outgoing
 from .http_core import HttpReaderCore, caller_ref
 from .ports import Caller, CoreError
 
@@ -121,7 +122,7 @@ class HttpTokenCore:
 
     async def _call(self, op: str, body: dict[str, Any]) -> Any:
         try:
-            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token()}
+            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token(), **outgoing()}
             req = self._io._client.build_request("POST", self.base_url + PATHS[op], json=body, headers=headers,
                                                  timeout=httpx.Timeout(self.timeout_s))
             status, raw, retry_after = await asyncio.wait_for(self._io._send(req), self.timeout_s)

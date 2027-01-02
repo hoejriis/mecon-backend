@@ -8,6 +8,7 @@
 Any other outcome, a new failure or an expected failure passing, fails this test, so the lists are kept true.
 """
 import asyncio
+import logging
 import pathlib
 import sys
 
@@ -25,7 +26,6 @@ from stub_reader_core import CORE as READER_CORE  # noqa: E402
 
 interop_driver = pytest.importorskip("interop_driver")
 
-NO_REQUEST_ID = {"diagnostics-09", "diagnostics-10", "diagnostics-11"}  # the X-Request-Id header is Issue #440
 SESSION_CASES = [c for f, c in load_cases() if f == "session"]
 
 # The first unmet expectation of each case the core cannot pass yet, and why.
@@ -60,6 +60,29 @@ def test_the_session_cases_against_the_core(case):
         assert r.outcome == "pass", r.detail
 
 
+REQUEST_ID_CASES = [c for f, c in load_cases() if f == "diagnostics" and c["id"] in
+                    ("diagnostics-09", "diagnostics-10", "diagnostics-11")]
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case", REQUEST_ID_CASES, ids=[c["id"] for c in REQUEST_ID_CASES])
+def test_the_request_id_cases_against_the_core(case):
+    r = asyncio.run(replay_one(case, interop_driver.make_driver()))
+    assert r.outcome == "pass", r.detail
+
+
+@pytest.mark.interop
+def test_a_request_has_the_same_id_and_account_in_the_facades_and_the_cores_log(caplog):
+    caplog.set_level(logging.INFO, "mecon_reader_backend.access")
+    caplog.set_level(logging.INFO, "mecon_core.access")
+    [case] = [c for c in SESSION_CASES if c["id"] == "session-06"]
+    assert asyncio.run(replay_one(case, interop_driver.make_driver())).outcome == "pass"
+    facade, core = ({(r.request_id, r.account) for r in caplog.records if r.name == name and r.account}
+                    for name in ("mecon_reader_backend.access", "mecon_core.access"))
+    assert facade & core  # a read may be answered from the lookup cache, so not every facade line has one in the core
+    assert core <= facade
+
+
 NATIVE_CASES = [c for f, c in load_cases() if f == "native"]
 
 
@@ -86,18 +109,15 @@ def test_the_native_push_token_cases_against_the_core(case):
     assert r.outcome == "pass", r.detail
 
 
-DIAGNOSTICS_CASES = [c for f, c in load_cases() if f == "diagnostics" and c["id"] not in NO_REQUEST_ID]
+DIAGNOSTICS_CASES = [c for f, c in load_cases() if f == "diagnostics"]
 
 
 @pytest.mark.interop
 @pytest.mark.parametrize("case", DIAGNOSTICS_CASES, ids=[c["id"] for c in DIAGNOSTICS_CASES])
 def test_the_diagnostics_cases_against_the_core(case):
-    """Draft 29: submitDiagnostics through the facade against the core, every refusal included."""
+    """Draft 29: submitDiagnostics through the facade against the core, every refusal included, and the request ids."""
     r = asyncio.run(replay_one(case, interop_driver.make_driver()))
-    if case["id"] == "diagnostics-01":  # accepted, but for the header it also reads (Issue #440)
-        assert r.first_failure == "CaseFailed: diagnostics-01 step 2: header X-Request-Id absent, expected present", r.detail
-    else:
-        assert r.outcome == "pass", r.detail
+    assert r.outcome == "pass", r.detail
 
 
 LEASE_CASES = [c for f, c in load_cases() if f == "leases"]

@@ -135,6 +135,11 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # app diagnostics (Reader API draft 29): the caller's own session sends records about the app. No area: an agent token
     # has no session, so no token reaches it.
     Capability("diagnostics.submit", "account", frozenset({"self"}), content=False, served=True, source="core",
+                write=True),
+    # device assignment offers (reader-core draft 22): the offers made to the caller, and their answer. No area: an answer
+    # is a person's own act, so no token reaches it. Served only while the core's ``[assignment_offers]`` is on.
+    Capability("assignment_offers.read", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    Capability("assignment_offers.answer", "account", frozenset({"self"}), content=False, served=True, source="core",
                write=True),
     # endpoint discovery (reader-core draft 18): a grant for the caller's own session. A grant is a credential that makes a
     # session, so no area: no agent token reaches it.
@@ -591,6 +596,7 @@ def core_operation(identity, path: str, operation: str, *, capability: str, requ
         try:
             body = request(json.loads(await req.body()))
             ref = _caller(body)
+            req.state.account = ref.user_id  # for the access line
             resource_id = resource(body) if resource is not None else None
         except (Malformed, ValueError, UnicodeDecodeError, KeyError, TypeError):
             return _json(422, MALFORMED)

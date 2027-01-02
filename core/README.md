@@ -208,6 +208,11 @@ level = "info"                # debug, info, warn or error
   (`{"ts":1700000000.123,"level":"info","logger":"mecon_core.jobs.broker","msg":"broker b1 attached","broker":"b1"}`).
   `[log] level` sets the lowest level of the core's own lines; libraries write from `warn` up whatever it is. A field
   named like a credential is written as `<refused>`. A refusal to start (`start refused: ...`) is plain text.
+- **The access line.** Every HTTP request writes one line (`"logger":"mecon_core.access"`) when its answer ends: `method`,
+  `route` (the route's template, `null` when none matched), `status`, `duration_ms`, `account` and `request_id`. `account`
+  is the account a lookup resolved or the caller the facade named, else `null`. The id is the `X-Request-Id` the facade
+  sent, or one made here; the response carries it. The path, the query string, the bodies and the other headers are never
+  in the line. `/healthz` and `/readyz` write theirs at `debug` unless they fail. The gateway WebSocket writes none.
 - **The last log events.** `serve` also keeps its newest events from info up in memory (`[log] ring_events`, 2000 by
   default, at most 20000), and `POST /admin/events` answers them to the facade for an Instance Admin, or its agent token
   with the area `admin` and no fleet. They are the lines above without tracebacks (only the exception's class), with a
@@ -220,6 +225,9 @@ level = "info"                # debug, info, warn or error
   route.
 - The optional `[coverage_sources]` table (`enabled = true` or `false`) turns the native coverage credentials on or
   off (see [Coverage sources](#coverage-sources)). Without it the capability is not reported and the routes answer 404.
+- The optional `[assignment_offers]` table (`enabled = true` or `false`) serves the offered account's half of the device
+  offers (see [Device offers](#device-offers)). Turn it on only behind a facade of session lookup draft 14 or later: an
+  older one refuses every lookup that names the capability.
 - The optional `[native_push]` table (`enabled = true` or `false`) turns the APNs sender on or off (see
   [The native push sender](#the-native-push-sender)). Without it nothing is queued or sent.
 - The optional `[fleet_receivers]` table (`token_file`, `owner_account_id`) serves `GET /fleet-receivers` to the public
@@ -678,10 +686,27 @@ routes as every change, and reads a device's offers with `listDeviceAssignmentOf
 - **Withdrawal.** Any owner of the fleet withdraws a pending offer with `device.offer_withdraw` and its `offer_id`,
   previewed and applied, with one `offer_withdrawn` entry. An offer that is not the device's is `not_found`; one no longer
   pending is `offer_expired`, `offer_answered` or `offer_withdrawn`, at the preview and again at the apply.
-- **Not built yet:** the answer of the account it is offered to (Issues #490 and #491), and the withdrawal when the account leaves the fleet (Issue #494).
-- **Tests.** `tests/test_device_offers.py`, `tests/test_device_offer_address.py`, and the contract's cases `off-01`, `off-02`,
-  `off-03`, `off-05`, `off-17`, `off-22` and `off-27`
-  in `tests/test_devices_enrolment_cases.py`. The hand mutants are the `of-*`, `oa-*`, `ow-*` and `oe-*` ones in `scripts/mutation-jobs.py`.
+- **The offered account** lists the open offers made to it and declines one, while `[assignment_offers]` is on
+  (`devices/offer_answers.py`, reader-core draft 22):
+
+      POST /reader/assignment-offers/list     {caller}
+      POST /reader/assignment-offers/decline  {caller, offer_id, idempotency_key}
+
+  - The list has the caller's own `pending` offers only, newest first. It names the offerer by display name, or `a fleet
+    owner` when the account has none; never by address or account id.
+  - A decline makes the offer `declined` and writes one `offer_declined` entry. It assigns nothing, and asks nothing of the
+    offerer or of who holds the device.
+  - Refusals, in order: `not_found` (another account's offer too, for its offerer as well), `conflict` (the key was used
+    for another request), `offer_expired`, `offer_answered`, `offer_withdrawn`. A refusal records nothing, so its key may
+    be used again. The same request under its key gets the first answer again.
+  - No agent token reaches either operation.
+  - The session lookup reports `assignment_offers: unavailable` even when the table is on, because `available` promises
+    the accept too (Issue #491).
+- **Not built yet:** the accept (Issue #491), the answer to an offer made to an address (Issue #496), and the withdrawal when the account leaves the fleet (Issue #494).
+- **Tests.** `tests/test_device_offers.py`, `tests/test_device_offer_address.py`, and the contract's cases `off-01`,
+  `off-02`, `off-03`, `off-05`, `off-07`, `off-17`, `off-22` and `off-27`
+  in `tests/test_devices_enrolment_cases.py`; `tests/test_offer_answers.py` for the offered account. The hand mutants are
+  the `of-*`, `oa-*`, `ow-*`, `oe-*` and `an-*` ones in `scripts/mutation-jobs.py`.
 
 ### Broker administration
 

@@ -489,16 +489,15 @@ neither is one whose `expires_at` the core's clock has reached (`now >= expires_
 4. 409 `offer_expired`, then `offer_answered` (already accepted or declined), then `offer_withdrawn`.
 5. An accept only: 409 `offer_authority_lost` when the offerer no longer holds `device.assign` on the device.
 6. An accept only: 409 `device_assigned` when another account holds the device.
-7. 200. An accept assigns the device to the caller, with the effect of the offerer's own assignment, and makes the
+7. An accept only (draft 23): the rules of an assignment again, 409 `user_not_in_fleet` when the offer was made to an
+   account of the device's fleet and the caller is no longer in it, then `assignment_limit` when the caller already
+   holds five devices, then `device_busy` while an update is open on the device.
+8. 200. An accept assigns the device to the caller, with the effect of the offerer's own assignment, and makes the
    offer `accepted`, in one step. A decline makes it `declined` and assigns nothing.
 
 A refusal changes and records nothing, its key included: the offer stays as it was and the key may be used again. All
 the 409s are `retryable: false`. An answer the core cannot audit is 503 `core_unavailable`, and the offer stays
 `pending`.
-
-**Not established.** Device management refuses an accept for three more reasons (`dm-offer-answer`: the account left
-the fleet, it holds five devices, an update is open on the device). The Reader API names no code for them yet, so
-neither does this document. A core never accepts such an offer.
 
 <!-- EndpointCatalogueDocument -->
 Same as contracts/endpoint-discovery/v1/schemas/catalogue.schema.json (draft 17); contracts/validate-reader-core.mjs fails if it drifts.
@@ -992,7 +991,7 @@ account and one that does not exist. 422 is `malformed_request` for a body that 
 The offer, now `accepted`, or the first answer to the same request under this key
 
 <!-- acceptAssignmentOffer 409 -->
-The offer is not accepted and nothing changed: `conflict`, `offer_expired`, `offer_answered`, `offer_withdrawn`, `offer_authority_lost` or `device_assigned`
+The offer is not accepted and nothing changed: `conflict`, `offer_expired`, `offer_answered`, `offer_withdrawn`, `offer_authority_lost`, `device_assigned`, `user_not_in_fleet`, `assignment_limit` or `device_busy`
 
 <!-- declineAssignmentOffer -->
 Decline an offer; nothing is assigned, idempotent by key (draft 22)

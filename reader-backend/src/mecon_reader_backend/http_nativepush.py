@@ -27,6 +27,7 @@ from typing import Any
 
 import httpx
 
+from .accesslog import outgoing
 from .http_core import HttpReaderCore, caller_ref
 from .ports import Caller, CoreError, NativePushResult
 
@@ -79,7 +80,7 @@ class HttpNativePushCore:
 
     async def _call(self, op: str, caller: Caller, body: dict[str, Any]) -> NativePushResult:
         try:
-            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token()}
+            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token(), **outgoing()}
             req = self._io._client.build_request("POST", self.base_url + PATHS[op],
                                                  json={"caller": caller_ref(caller), "body": body}, headers=headers,
                                                  timeout=httpx.Timeout(self.timeout_s))

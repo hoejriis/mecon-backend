@@ -141,6 +141,20 @@
     "fleet"
    ],
    "description": "`user` no longer owns `fleet` (a co-owner removed, or the fleet handed on), so holds `device.assign` on none of its devices. Offers the user made stay `pending`; an accept of one is refused with 409 `offer_authority_lost`."
+  },
+  "leave-fleet": {
+   "args": [
+    "user",
+    "fleet"
+   ],
+   "description": "`user` is no longer a member of `fleet`, and the offers made to them there have not been withdrawn yet (another part of the Deployment took the removal). The offers stay `pending`; an accept of one is refused with 409 `user_not_in_fleet`. What becomes of the devices they already hold is the offering side's, and no case reads it."
+  },
+  "set-update": {
+   "args": [
+    "device",
+    "state"
+   ],
+   "description": "`state` `open`: an update is open on this device, so an accept of an offer of it is refused with 409 `device_busy`. `state` `ended`: that update is over, whatever its outcome, and nothing is open on the device."
   }
  },
  "worlds": {
@@ -1416,7 +1430,7 @@
    "origin_allow_list": [
     "https://reader.example.test"
    ],
-   "description": "Device assignment offers (draft 22, the Reader API's world of the same name). The `north` fleet is owned by Olga, who has offered four Companions of it: three to Pia and one to Quinn, both ordinary members of `north`. `north_companion_4` is already assigned to Quinn, so Pia's offer of it is refused with `device_assigned`. `north_companion_1` carries the identity `pia_radio_id`, which is linked to no account until the device is assigned; the other Companions carry none. The clock starts at `now`, 2030-01-01T00:00:00Z. Every offer in `offers` starts `pending`, made at its `created_at` (Pia's second offer newest, her offer of Quinn's Companion oldest) and open until 2030-01-08T00:00:00Z; an offer is expired once the clock reaches its `expires_at` (no case pins a lifetime). A device has at most one pending offer. Each case starts from a fresh copy with the capability on. `advance-clock` moves the clock forward with no sweep; `expire-offers` is a sweep that ends every pending offer; `withdraw-offer` is the offerer withdrawing one; `lose-assign-right` takes a fleet from its owner, so they hold `device.assign` on none of its devices. Every name, key prefix and address is made up.",
+   "description": "Device assignment offers (draft 22, the Reader API's world of the same name). The `north` fleet is owned by Olga, who has offered five Companions of it: three to Pia, one to Quinn and one to Rosa, all ordinary members of `north`. `north_companion_4` is already assigned to Quinn, so Pia's offer of it is refused with `device_assigned`. `north_companion_1` carries the identity `pia_radio_id`, which is linked to no account until the device is assigned; the other Companions carry none. Rosa, also a member of `north`, holds five Companions, as many as an account may, and has an offer of a sixth (draft 31). The clock starts at `now`, 2030-01-01T00:00:00Z. Every offer in `offers` starts `pending`, made at its `created_at` (Pia's second offer newest, her offer of Quinn's Companion oldest) and open until 2030-01-08T00:00:00Z; an offer is expired once the clock reaches its `expires_at` (no case pins a lifetime). A device has at most one pending offer. Each case starts from a fresh copy with the capability on. `advance-clock` moves the clock forward with no sweep; `expire-offers` is a sweep that ends every pending offer; `withdraw-offer` is the offerer withdrawing one; `lose-assign-right` takes a fleet from its owner, so they hold `device.assign` on none of its devices. Every name, key prefix and address is made up.",
    "fleets": [
     "north",
     "south"
@@ -1447,6 +1461,19 @@
       "north_companion_4"
      ],
      "identities": []
+    },
+    "rosa": {
+     "email": "rosa@example.test",
+     "display_name": "Rosa (synthetic)",
+     "fleet": "north",
+     "devices": [
+      "rosa_companion_1",
+      "rosa_companion_2",
+      "rosa_companion_3",
+      "rosa_companion_4",
+      "rosa_companion_5"
+     ],
+     "identities": []
     }
    },
    "devices": {
@@ -1471,6 +1498,42 @@
     "north_companion_4": {
      "role": "companion",
      "label": "North companion four (synthetic)",
+     "fleet": "north",
+     "reachable": true
+    },
+    "north_companion_5": {
+     "role": "companion",
+     "label": "North companion five (synthetic)",
+     "fleet": "north",
+     "reachable": true
+    },
+    "rosa_companion_1": {
+     "role": "companion",
+     "label": "Rosa companion one (synthetic)",
+     "fleet": "north",
+     "reachable": true
+    },
+    "rosa_companion_2": {
+     "role": "companion",
+     "label": "Rosa companion two (synthetic)",
+     "fleet": "north",
+     "reachable": true
+    },
+    "rosa_companion_3": {
+     "role": "companion",
+     "label": "Rosa companion three (synthetic)",
+     "fleet": "north",
+     "reachable": true
+    },
+    "rosa_companion_4": {
+     "role": "companion",
+     "label": "Rosa companion four (synthetic)",
+     "fleet": "north",
+     "reachable": true
+    },
+    "rosa_companion_5": {
+     "role": "companion",
+     "label": "Rosa companion five (synthetic)",
      "fleet": "north",
      "reachable": true
     }
@@ -1518,6 +1581,13 @@
      "to": "pia",
      "by": "olga",
      "created_at": "2029-12-31T23:00:00Z",
+     "expires_at": "2030-01-08T00:00:00Z"
+    },
+    "rosa_offer": {
+     "device": "north_companion_5",
+     "to": "rosa",
+     "by": "olga",
+     "created_at": "2030-01-01T00:00:00Z",
      "expires_at": "2030-01-08T00:00:00Z"
     }
    },

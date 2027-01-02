@@ -72,6 +72,8 @@ DA_TESTS = ["tests/test_jobs_dm_args.py"]
 SC = "jobs/scrub.py"
 SC_TESTS = ["tests/test_jobs_dm_scrub.py"]
 OF = "devices/offers.py"
+OA = "devices/offer_answers.py"  # the offered account's list and answer
+OA_TESTS = ["tests/test_offer_answers.py"]
 IS, IT = "identity/service.py", "identity/store.py"
 VERIFIER_TESTS = ["tests/test_devices_enrolment.py"]
 FED = "federation/authority.py"
@@ -1230,6 +1232,42 @@ MUTANTS = [
      [('    rev = bump_revision(conn, device_id, now)\n    seq = audit(', '    rev = int(revision(conn, device_id))\n    seq = audit(')], DM_TESTS),
     ("mv-s1", "any entry of the log can name a fleet left, and a move none", G,
      [("WHEN (NEW.action = 'device_moved') != (NEW.from_fleet_id IS NOT NULL)", "WHEN 0", "devices/migrations.py")], DM_TESTS),
+    # ---- the offered account's list and decline (devices/offer_answers.py) ----
+    ("an-a1", "the list shows the open offers of every account", OA,
+     [('"WHERE o.account_id = ? AND o.state', '"WHERE (o.account_id = ? OR 1) AND o.state')], OA_TESTS),
+    ("an-a2", "an account declines an offer made to another", OA,
+     [('"WHERE o.seq = ? AND o.account_id = ?"', '"WHERE o.seq = ? AND (o.account_id = ? OR 1)"')], OA_TESTS),
+    ("an-a3", "an agent token declines an offer made to its account", A,
+     [('Capability("assignment_offers.answer", "account", frozenset({"self"}), content=False, served=True, source="core",\n               write=True)',
+       'Capability("assignment_offers.answer", "account", frozenset({"self"}), content=False, served=True, source="core",\n               area="fleet", write=True)')], OA_TESTS),
+    ("an-a4", "a core that does not serve offers answers them", OA,
+     [('        if not identity.assignment_offers:\n', '        if False:\n')], OA_TESTS),
+    ("an-a5", "the offerer is shown by the account's address", OA,
+     [('if not name or name.lower() == address else', 'if not name else')], OA_TESTS),
+    ("an-s1", "an offer whose time is up is listed", OA, [(' AND o.expires_at > ? "', ' AND (o.expires_at > ? OR 1) "')], OA_TESTS),
+    ("an-s2", "an offer that is not pending is listed", OA, [("AND o.state = 'pending' AND", "AND")], OA_TESTS),
+    ("an-s3", "an offer no longer open is declined, or fails", OA,
+     [('    if state != "pending":\n        raise', '    if False:\n        raise')], OA_TESTS),
+    ("an-s4", "an offer whose time is up is declined", OA,
+     [('state = offers.state_at(row[7], row[6], now)', 'state = row[7]')], OA_TESTS),
+    ("an-k1", "a key used for another offer or operation answers the first one's answer", OA,
+     [('        if seen[:2] != (operation, seq):\n', '        if False:\n')], OA_TESTS),
+    ("an-k2", "a key used for another operation answers its answer", OA,
+     [('if seen[:2] != (operation, seq)', 'if seen[1] != seq')], OA_TESTS),
+    ("an-k3", "a key is shared by all callers", OA,
+     [('WHERE account_id = ? "\n                        "AND idem_key', 'WHERE (account_id = ? OR 1) "\n                        "AND idem_key')], OA_TESTS),
+    ("an-k4", "the answer is not kept under its key", OA,
+     [("    conn.execute(\"INSERT INTO devices_offer_answers", "    0 and conn.execute(\"INSERT INTO devices_offer_answers")], OA_TESTS),
+    ("an-u1", "a decline is not audited", OA,
+     [('    audit(conn, now, account_id, "offer_declined"', '    0 and audit(conn, now, account_id, "offer_declined"')], OA_TESTS),
+    ("an-u2", "the entry of a decline does not name the fleet", OA,
+     [('"offer_declined", fleet_id=fleet_id', '"offer_declined", fleet_id=None')], OA_TESTS),
+    ("an-c1", "the session lookup says offers are available though none can be accepted", "identity/service.py",
+     [('"assignment_offers": "unavailable"}', '"assignment_offers": "available"}')], OA_TESTS),
+    ("an-c2", "the session lookup names the capability without its configuration", "identity/service.py",
+     [('        if capabilities is not None and self.assignment_offers is not None:', '        if capabilities is not None:')], OA_TESTS),
+    ("an-m1", "a kept answer can be changed", "devices/migrations.py",
+     [("SELECT RAISE(ABORT, 'answer_fixed');", "SELECT 1;")], OA_TESTS),
 ]
 
 

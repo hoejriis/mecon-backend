@@ -25,6 +25,7 @@ from typing import Any, AsyncIterator, Union
 
 import httpx
 
+from .accesslog import outgoing
 from .ports import CALLER_CREDENTIALS, CAPABILITY_NAMES, CREDENTIAL_KINDS, CAPABILITY_STATES, OPTIONAL_CAPABILITY_NAMES, Caller, Denied, Revocation, Subscribed
 
 log = logging.getLogger("mecon_reader_backend.http_lookup")
@@ -257,7 +258,7 @@ class HttpSessionLookup:
 
     async def _post_lookup(self, body: dict[str, Any]) -> tuple[int, bytes]:
         req = self._client.build_request("POST", self.base_url + "/lookup", json=body,
-                                         headers=self._headers("application/json"), timeout=self._timeout)
+                                         headers={**self._headers("application/json"), **outgoing()}, timeout=self._timeout)
         resp = await self._client.send(req, stream=True, follow_redirects=False)
         try:
             raw = bytearray()

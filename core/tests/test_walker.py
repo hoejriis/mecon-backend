@@ -79,6 +79,7 @@ ROUTES = {
     ("/device-management/capabilities", "POST", "fleet_reads"),
     ("/device-management/devices/read", "POST", "fleet_reads"), ("/device-management/fleets/devices", "POST", "fleet_reads"),
     ("/device-management/offers/list", "POST", "fleet_reads"),
+    ("/reader/assignment-offers/list", "POST", "offers"), ("/reader/assignment-offers/decline", "POST", "offers"),
     ("/device-management/jobs/read", "POST", "job_reads"), ("/device-management/jobs/list", "POST", "job_reads"),
     ("/jobs/brokers/status", "POST", "job_reads"),
 }
@@ -270,6 +271,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "push_native.manage", "diagnostics.submit", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
+                    "assignment_offers.read", "assignment_offers.answer",
                     "fleet.inventory", "messaging.read", "messaging.mark_read", "offers.list", "jobs.read", "brokers.read",
                     "sources.read", "sources.write", "leases.issue", "leases.keys", "retention.read",
                     "retention.write", "messaging.send", "messaging.send_read"}
@@ -316,6 +318,11 @@ def test_a_getcapabilities_that_embeds_a_members_account_id_is_caught_for_the_ow
     who = {x.split(" as ")[1].split(":")[0] for x in rep.leaks if "capabilities-leaky" in x}
     assert "nora" in who, rep.leaks
     assert not [x for x in rep.leaks if "capabilities-leaky" not in x]
+
+
+def test_the_view_of_an_offered_account_is_the_offers_made_to_it_only(w):
+    assert w.offered_view("bram") == {w.dev["n"], w.label["n"], w.name["nora"]}
+    assert w.offered_view("nora") == w.offered_view("alice") == w.offered_view(None) == set()
 
 
 def test_the_owner_view_of_a_fleet_read_is_its_own_kind_of_value_only(w):

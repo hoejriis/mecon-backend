@@ -75,6 +75,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from . import access
+from .accesslog import AccessLog
 from .config import ConfigError
 from .coverage_sources import api as coverage_sources_api
 from .observations import api as observations_api
@@ -98,6 +99,7 @@ from .tokens import api as tokens_api
 from .version import build_info, version_route
 
 LOG = logging.getLogger("mecon_core.app")
+ACCESS_LOG = logging.getLogger("mecon_core.access")
 
 PROBE_TIMEOUT_S = 5.0
 RETRY_AFTER_S = 1
@@ -516,6 +518,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += identity_api.routes(identity)
         routes += devices_api.routes(identity, cursors)
         routes += devices_api.read_routes(identity)
+        routes += devices_api.offer_routes(identity)
         routes += messaging_api.routes(identity)
         routes += messaging_api.history_routes(identity, cursors)
         routes += messaging_api.directory_routes(identity)
@@ -557,6 +560,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     if broker is not None and broker.hold is not None:  # the hold's answers go to the worker, which only [broker] builds
         routes.append(jobs_api.hold_route(core, broker.hold, recheck_s=hold_recheck_s))
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
+    app.middleware_stack = AccessLog(app.build_middleware_stack(), ACCESS_LOG, quiet=("/healthz", "/readyz"))
     app.state.core = core
     app.state.identity = identity
     app.state.broker = broker

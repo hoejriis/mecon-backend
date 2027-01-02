@@ -25,7 +25,6 @@ import json
 import logging
 import math
 import re
-import secrets
 import threading
 import time
 from typing import Any, Awaitable, Callable
@@ -164,7 +163,7 @@ def discovery_routes(sessions: SessionResolver, core: ReaderCore, *, core_timeou
 
     def endpoint(name: str, fn: Callable[[Request], Awaitable[Response]]):
         async def handler(request: Request) -> Response:
-            rid = "req_" + secrets.token_hex(8)
+            rid = request.state.request_id
             try:
                 resp = await fn(request)
             except Refusal as r:
@@ -255,7 +254,7 @@ def exchange_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], c
 
     def endpoint(name: str, fn: Callable[[Request], Awaitable[Response]]):
         async def handler(request: Request) -> Response:
-            rid = "req_" + secrets.token_hex(8)
+            rid = request.state.request_id
             try:
                 resp = await fn(request)
             except Refusal as r:

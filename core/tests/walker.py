@@ -44,6 +44,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
               "createSendAttempt": "sends", "getSendAttempt": "sends",
               "listDeviceAssignmentOffers": "fleet_reads",
+              "listAssignmentOffers": "offers", "declineAssignmentOffer": "offers",
               "getJob": "job_reads", "listJobs": "job_reads", "getBrokerStatus": "job_reads",
               "listSources": "sources", "createSource": "sources", "runAction": "sources", "createLease": "leases",
               "listLeaseKeys": "leases",
@@ -57,6 +58,7 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant", "getJob"})
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
                          "listFleetAccounts", "getDevice", "listFleetDevices", "getBrokerStatus", "listDeviceAssignmentOffers",
+                         "declineAssignmentOffer",  # the account an open offer was made to
                          "getConversation", "markConversationRead", "listMessages",
                          "createSendAttempt", "getSendAttempt",
                          "listSources", "createSource", "runAction",  # the sources: the Instance Admin's alone
@@ -68,12 +70,10 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/version": "health", "/r
             "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery",
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "history", "directory", "sends", "tokens", "coverage", "native_push", "diagnostics", "grant",
-         "fleet_reads",
-         "job_reads", "sources", "retention", "leases", "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "history", "directory", "sends", "tokens", "coverage", "native_push", "diagnostics", "grant",
-         "fleet_reads",
-                           "job_reads", "sources", "retention", "leases", "logout"})
+ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "history", "directory", "sends", "tokens", "coverage", "native_push", "diagnostics", "grant", "fleet_reads",
+         "offers", "job_reads", "sources", "retention", "leases", "logout")
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "history", "directory", "sends", "tokens", "coverage", "native_push", "diagnostics", "grant", "fleet_reads",
+                           "offers", "job_reads", "sources", "retention", "leases", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -255,6 +255,11 @@ class Walker:
             if route.operation in ("getDevice", "listDeviceAssignmentOffers"):
                 return [{"caller": ref, "device_id": d} for d in self.w.dev.values()]
             return [{"caller": ref}]
+        if route.cls == "offers":
+            # The offers made to the caller, and an answer to each offer there is (the caller's or not).
+            if route.operation == "declineAssignmentOffer":
+                return [{"caller": ref, "offer_id": f"aoff-{n}", "idempotency_key": f"walk-{who}-{n}"} for n in (1, 2)]
+            return [{"caller": ref}]
         if route.cls == "job_reads":
             if route.operation == "getJob":
                 return [{"caller": ref, "job_id": j} for j in ("job-1", "job-1000000001")]
@@ -340,7 +345,8 @@ class Walker:
             # Each fleet read shows a Fleet Owner its own kind of their fleets' values by contract (account ids and
             # names, or device ids; listFleets none); on any other route, or another read, they are still a leak.
             key = (call.path, call.method)
-            shown = self.w.owner_view(call.who, op_of[key]) if cls_of.get(key) == "fleet_reads" else set()
+            shown = self.w.owner_view(call.who, op_of[key]) if cls_of.get(key) == "fleet_reads" else \
+                self.w.offered_view(call.who) if cls_of.get(key) == "offers" else set()
             found = leaked(call.text, forbidden[call.who] - named - shown)
             if found:
                 rep.leaks.append(f"{call.method} {call.path} as {call.who}: {len(found)} canar"
@@ -376,6 +382,7 @@ def prepare(w: World) -> None:
     her list keeps it with no device id), its status again and dora's token for it, so the log holds rows of every
     device and an older holder, and the token table holds device tokens of several people."""
     w.tokens = {}
+    w.rig.identity.assignment_offers = True
     w.rig.identity.coverage_sources = True  # the capability is on; each caller has a source with its credential
     w.rig.identity.leases = tx(w.c, lapi.load, lapi_key(w), int(w.rig.clock()))
     w.coverage = {}

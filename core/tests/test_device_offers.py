@@ -3,7 +3,7 @@
 resolver.
 
 An offer to an email address is in
-``test_device_offer_address.py``. The contract's own cases (``off-01``, ``off-02``, ``off-03``, ``off-05``, ``off-17``) are replayed in
+``test_device_offer_address.py``. The contract's own cases (``off-01``, ``off-02``, ``off-03``, ``off-05``, ``off-07``, ``off-17``) are replayed in
 ``test_devices_enrolment_cases.py``. Here is what they leave out: the audit entries, what an apply checks again, an audit
 that is down half way, a broker login that must stay, who may read the list of a revoked or removed device, and the
 schema's own rules. Every account and id is made up.

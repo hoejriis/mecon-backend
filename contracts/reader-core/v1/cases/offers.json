@@ -3081,6 +3081,825 @@
      }
     }
    ]
+  },
+  {
+   "id": "offers-18",
+   "title": "An accept by an account that has left the device's fleet is refused with user_not_in_fleet, and nothing changes; it may still be declined",
+   "world": "assignment-offers",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "pia"
+     },
+     "capture": "pia_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "pia"
+     },
+     "capture": "pia_uid"
+    },
+    {
+     "request": {
+      "operation": "listAssignmentOffers",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOfferList"
+     },
+     "capture": {
+      "one": {
+       "at": "/items",
+       "where": {
+        "/device/label": "North companion one (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "action": "leave-fleet",
+     "args": {
+      "user": "pia",
+      "fleet": "north"
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       },
+       "offer_id": "${one}",
+       "idempotency_key": "idk_o18_a"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "OfferAcceptRefused",
+      "body": {
+       "/code": "user_not_in_fleet",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "body": {
+       "/items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listAssignmentOffers",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOfferList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${one}",
+         "/state": "pending"
+        },
+        "count": 1
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "declineAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       },
+       "offer_id": "${one}",
+       "idempotency_key": "idk_o18_a"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOffer",
+      "body": {
+       "/state": "declined"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "body": {
+       "/items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "offers-19",
+   "title": "An accept by an account that holds five devices is refused with assignment_limit, and nothing changes; it may still be declined",
+   "world": "assignment-offers",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "rosa"
+     },
+     "capture": "rosa_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "rosa"
+     },
+     "capture": "rosa_uid"
+    },
+    {
+     "request": {
+      "operation": "listAssignmentOffers",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOfferList"
+     },
+     "capture": {
+      "six": {
+       "at": "/items",
+       "where": {
+        "/device/label": "North companion five (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {},
+        "count": 5
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/label": "North companion five (synthetic)"
+        },
+        "count": 0
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       },
+       "offer_id": "${six}",
+       "idempotency_key": "idk_o19_a"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "OfferAcceptRefused",
+      "body": {
+       "/code": "assignment_limit",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {},
+        "count": 5
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/label": "North companion five (synthetic)"
+        },
+        "count": 0
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "listAssignmentOffers",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOfferList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${six}",
+         "/state": "pending"
+        },
+        "count": 1
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "declineAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       },
+       "offer_id": "${six}",
+       "idempotency_key": "idk_o19_a"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOffer",
+      "body": {
+       "/state": "declined"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {},
+        "count": 5
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/label": "North companion five (synthetic)"
+        },
+        "count": 0
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "offers-20",
+   "title": "An accept while an update is open on the device is refused with device_busy, and nothing changes; once the update has ended the same offer and key are accepted",
+   "world": "assignment-offers",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "pia"
+     },
+     "capture": "pia_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "pia"
+     },
+     "capture": "pia_uid"
+    },
+    {
+     "request": {
+      "operation": "listAssignmentOffers",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOfferList"
+     },
+     "capture": {
+      "one": {
+       "at": "/items",
+       "where": {
+        "/device/label": "North companion one (synthetic)"
+       },
+       "field": "/id"
+      },
+      "two": {
+       "at": "/items",
+       "where": {
+        "/device/label": "North companion two (synthetic)"
+       },
+       "field": "/id"
+      },
+      "dev": {
+       "at": "/items",
+       "where": {
+        "/device/label": "North companion one (synthetic)"
+       },
+       "field": "/device/id"
+      }
+     }
+    },
+    {
+     "action": "set-update",
+     "args": {
+      "device": "north_companion_1",
+      "state": "open"
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       },
+       "offer_id": "${one}",
+       "idempotency_key": "idk_o20_a"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "OfferAcceptRefused",
+      "body": {
+       "/code": "device_busy",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "body": {
+       "/items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listAssignmentOffers",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOfferList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${one}",
+         "/state": "pending"
+        },
+        "count": 1
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       },
+       "offer_id": "${two}",
+       "idempotency_key": "idk_o20_b"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOffer",
+      "body": {
+       "/state": "accepted"
+      }
+     }
+    },
+    {
+     "action": "set-update",
+     "args": {
+      "device": "north_companion_1",
+      "state": "ended"
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       },
+       "offer_id": "${one}",
+       "idempotency_key": "idk_o20_a"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOffer",
+      "body": {
+       "/state": "accepted"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${dev}"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {},
+        "count": 2
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "offers-21",
+   "title": "The refusals of the assignment rules come in their order: another holder, the fleet, the five devices, the open update",
+   "world": "assignment-offers",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "rosa"
+     },
+     "capture": "rosa_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "rosa"
+     },
+     "capture": "rosa_uid"
+    },
+    {
+     "request": {
+      "operation": "listAssignmentOffers",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOfferList"
+     },
+     "capture": {
+      "six": {
+       "at": "/items",
+       "where": {
+        "/device/label": "North companion five (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "pia"
+     },
+     "capture": "pia_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "pia"
+     },
+     "capture": "pia_uid"
+    },
+    {
+     "request": {
+      "operation": "listAssignmentOffers",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOfferList"
+     },
+     "capture": {
+      "held": {
+       "at": "/items",
+       "where": {
+        "/device/label": "North companion four (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "action": "set-update",
+     "args": {
+      "device": "north_companion_5",
+      "state": "open"
+     }
+    },
+    {
+     "action": "set-update",
+     "args": {
+      "device": "north_companion_4",
+      "state": "open"
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       },
+       "offer_id": "${six}",
+       "idempotency_key": "idk_o21_a"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "OfferAcceptRefused",
+      "body": {
+       "/code": "assignment_limit",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {},
+        "count": 5
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/label": "North companion five (synthetic)"
+        },
+        "count": 0
+       }
+      ]
+     }
+    },
+    {
+     "action": "leave-fleet",
+     "args": {
+      "user": "rosa",
+      "fleet": "north"
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       },
+       "offer_id": "${six}",
+       "idempotency_key": "idk_o21_a"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "OfferAcceptRefused",
+      "body": {
+       "/code": "user_not_in_fleet",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "action": "leave-fleet",
+     "args": {
+      "user": "pia",
+      "fleet": "north"
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       },
+       "offer_id": "${held}",
+       "idempotency_key": "idk_o21_b"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "OfferAcceptRefused",
+      "body": {
+       "/code": "device_assigned",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "body": {
+       "/items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "declineAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${rosa_uid}",
+        "session_ref": "${rosa_ref}"
+       },
+       "offer_id": "${six}",
+       "idempotency_key": "idk_o21_a"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOffer",
+      "body": {
+       "/state": "declined"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "declineAssignmentOffer",
+      "body": {
+       "caller": {
+        "user_id": "${pia_uid}",
+        "session_ref": "${pia_ref}"
+       },
+       "offer_id": "${held}",
+       "idempotency_key": "idk_o21_b"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "AssignmentOffer",
+      "body": {
+       "/state": "declined"
+      }
+     }
+    }
+   ]
   }
  ]
 }

@@ -135,10 +135,13 @@ contracts/.pydeps/.ok: scripts/requirements-compose-check.lock
 contracts/node_modules/.package-lock.json: contracts/package-lock.json
 	cd contracts && npm ci --ignore-scripts
 
-# The throwaway stack (deploy/throwaway/README.md).
+# The throwaway stack (deploy/throwaway/README.md). Its images name the checkout they are built from: the commit, `git
+# describe` as the version (it ends in `-dirty` when the files differ from that commit) and the time. Without git: none.
 THROWAWAY := docker compose -f deploy/throwaway/compose.yml --profile seed
 throwaway-up:
-	$(THROWAWAY) build
+	THROWAWAY_COMMIT="$$(git rev-parse HEAD 2>/dev/null)" \
+	THROWAWAY_VERSION="$$(git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')" \
+	THROWAWAY_BUILT_AT="$$(date -u +%Y-%m-%dT%H:%M:%SZ)" $(THROWAWAY) build
 	docker compose -f deploy/throwaway/compose.yml up -d --wait --wait-timeout 180 broker core facade coverage reader device
 	scripts/seed_throwaway.sh
 

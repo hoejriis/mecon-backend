@@ -16,6 +16,10 @@ make throwaway-down    # delete the containers, volumes, network, built images a
 `THROWAWAY_PORT=9443 make throwaway-up` uses another port than 8443. The port is part of the origin, so take the stack
 down before changing it, and set the variable for every later command on that stack.
 
+The images name the checkout: `GET /version` of the core, the facade and coverage (inside the stack) answers the commit,
+the build time and `git describe` as the version, which ends in `-dirty` when a file differed from that commit. The
+Reader's `/version.json` and the facade's health answer give the commit.
+
 `throwaway-down` leaves what Docker keeps for any build: its build cache, and the public base images it pulled.
 
 ## What a test gets
@@ -81,9 +85,8 @@ sets.
   nothing. The USB cable step of an enrolment is a file. It repeats its status every 10 seconds, firmware every 300.
 - **No phone and no Bluetooth**, no installed app and no push notification.
 - **No mail.** Sign-in is by printed link; the emailed link and code are not exercised.
-- **The Reader's device list says `reachability: unknown`** for the online device: the core knows it is online, and no
-  route tells the Reader yet. The seed reads it from the core. No route creates a job either, so `job.py` writes one
-  to the core's job store.
+- **No route creates a job for the device**, apart from its enrolment: this core runs without `[device_jobs]`. So
+  `job.py` writes one to the core's job store.
 - **The core has no broker administration here** (`[broker_admin]`): the device's broker login is made with the stack,
   not at its enrolment.
 - **Coverage has no data.** The service runs on the core's Deployment and refuses what no registered source sent.

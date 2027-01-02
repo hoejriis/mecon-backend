@@ -15,9 +15,16 @@ x-hardened: &hardened
   tmpfs: ["/tmp:size=16m,mode=1777"]
   logging: {driver: json-file, options: {max-size: "10m", max-file: "2"}}
 
+# What the images say they are (`GET /version`, the Reader's /version.json, the image labels). `make throwaway-up` sets
+# the three; a build without them says it does not know.
+x-build: &build-args
+  VERSION: "${THROWAWAY_VERSION:-dev}"
+  REVISION: "${THROWAWAY_COMMIT:-unknown}"
+  BUILT_AT: "${THROWAWAY_BUILT_AT:-unknown}"
+
 x-core-image: &core-image
   image: mecon-throwaway-core
-  build: {context: ../.., dockerfile: core/Dockerfile, target: runtime}
+  build: {context: ../.., dockerfile: core/Dockerfile, target: runtime, args: *build-args}
 
 x-check: &check {interval: 3s, timeout: 3s, start_period: 30s, retries: 20}
 
@@ -63,7 +70,7 @@ services:
   facade:
     <<: *hardened
     image: mecon-throwaway-facade
-    build: {context: ../.., dockerfile: reader-backend/Dockerfile.facade, target: runtime}
+    build: {context: ../.., dockerfile: reader-backend/Dockerfile.facade, target: runtime, args: *build-args}
     environment:
       MECON_READER_ORIGIN: "https://localhost:${THROWAWAY_PORT:-8443}"
       MECON_READER_CORE_URL: http://core:8080
@@ -75,7 +82,7 @@ services:
   coverage:
     <<: *hardened
     image: mecon-throwaway-coverage
-    build: {context: ../.., dockerfile: coverage/Dockerfile, target: runtime}
+    build: {context: ../.., dockerfile: coverage/Dockerfile, target: runtime, args: *build-args}
     environment: {MECON_COVERAGE_CONFIG: /stack/coverage/config.json}
     depends_on: {core: {condition: service_healthy}}
     healthcheck: *check
@@ -84,7 +91,11 @@ services:
   reader:
     <<: *hardened
     image: mecon-throwaway-reader
-    build: {context: ../.., dockerfile: reader/Dockerfile, target: runtime}
+    build:
+      context: ../..
+      dockerfile: reader/Dockerfile
+      target: runtime
+      args: {RENDER_GIT_COMMIT: "${THROWAWAY_COMMIT:-}"}
     ports: ["127.0.0.1:${THROWAWAY_PORT:-8443}:8443"]
     depends_on:
       facade: {condition: service_healthy}

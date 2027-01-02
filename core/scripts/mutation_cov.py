@@ -29,6 +29,9 @@ first and, through ``settle``, everything else only when they do not kill it.
 
 The pure helpers import nothing outside the standard library; coverage is imported only inside the plugin and the reader.
 """
+import gzip
+import hashlib
+import json
 import os
 import pathlib
 import re
@@ -134,7 +137,7 @@ def control_run(root, src, targets, timeout, tmp, extra_env=None):
         p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-p", "mutation_cov",
                             *targets], cwd=root, capture_output=True, text=True, env=env, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return 124, "FAILED (timeout: the control run hung)", None, "the control run timed out"
+        return 124, f"FAILED (timeout: the control run was not done in {timeout} s)", None, "the control run timed out"
     out = p.stdout + p.stderr
     if p.returncode != 0:
         return p.returncode, out, None, "the control run failed"
@@ -142,6 +145,50 @@ def control_run(root, src, targets, timeout, tmp, extra_env=None):
         return 0, out, read_map(data, src), None
     except Exception as e:  # no data (coverage missing, plugin not loaded): every mutant keeps its old selection
         return 0, out, None, f"no coverage data ({type(e).__name__}: {e})"
+
+
+# ---- one control run for every shard of a run (Issue #127) ----
+#
+# Each shard used to make the same control run, 18 to 30 minutes of it on a shared runner, before its first mutant. Now one
+# job makes it (``mutation.py --save-map FILE``) and the shards read its map (MUTATION_MAP=FILE). A map is written only after
+# a control run that passed, and read only for the very tree and tests it was made from.
+
+ENV_MAP = "MUTATION_MAP"
+
+
+def tree_key(root, src, targets=()):
+    """A digest of what a control run depends on: every file under the source and tests/, the component's pyproject.toml and
+    locks, and the tests asked for."""
+    root = pathlib.Path(root)
+    h = hashlib.sha256(json.dumps(list(targets)).encode())
+    found = [p for d in (pathlib.Path(src), root / "tests") for p in d.rglob("*")] + [*root.glob("*.toml"), *root.glob("*.lock")]
+    for p in sorted(p for p in found if p.is_file() and p.suffix != ".pyc"):
+        h.update(f"{os.path.relpath(p, root)}\0".encode() + hashlib.sha256(p.read_bytes()).digest())
+    return h.hexdigest()
+
+
+def save_map(path, cmap, key):
+    """Write a passed control run's map for the other shards (each test's id once, the lines refer to it by number)."""
+    names = sorted({t for lines in cmap.values() for ids in lines.values() for t in ids})
+    number = {t: i for i, t in enumerate(names)}
+    files = {f: {"lines": {str(n): sorted(number[t] for t in ids) for n, ids in lines.items()},
+                 "imported": sorted(cmap.imported.get(f, ()))} for f, lines in cmap.items()}
+    path = pathlib.Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(gzip.compress(json.dumps({"key": key, "tests": names, "files": files}).encode(), mtime=0))
+
+
+def load_map(path, key):
+    """The CovMap another job saved. ValueError when it was made from another tree or other tests: a control run that
+    passed there says nothing about this one."""
+    d = json.loads(gzip.decompress(pathlib.Path(path).read_bytes()))
+    if d["key"] != key:
+        raise ValueError("the control run's map was made from another tree or other tests")
+    out = CovMap()
+    for f, v in d["files"].items():
+        out[f] = {int(n): {d["tests"][i] for i in ids} for n, ids in v["lines"].items()}
+        out.imported[f] = set(v["imported"])
+    return out
 
 
 # ---- the lines a mutant's edit replaces, and the tests that reach them ----

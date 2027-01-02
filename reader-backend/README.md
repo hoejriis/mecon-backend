@@ -361,6 +361,10 @@ A pull request that serves more of the contract writes the list anew, and its di
 PYTHONPATH=../core/src:../core/tests python tests/facade_interop.py --driver interop_driver:make_driver --report core.jsonl --revocation-settle-s 2 --expected tests/core_interop_expected.json
 ```
 
+### The Reader's client against the public core
+
+[`tests/test_reader_reconnect.py`](tests/test_reader_reconnect.py), in the `pytest -m interop` step, runs the core, the facade and the Reader's own event stream client as separate processes on loopback. The client is `reader/src/api/client.ts` and `eventStream.ts` as they are, in Node 22 without npm packages ([`tests/reader_client/run.mjs`](tests/reader_client/run.mjs)); a change to them starts this component's workflow. The events are device status changes. After a restart of the core or of the facade, the client gets every event made meanwhile, once and in order. An expired cursor is a 410, then one resync and a live stream. An ended session stops the client for good. A client without `Last-Event-ID` loses the events, which shows that the restart tests can fail. The core does not report the `messaging` capability yet (Issue #137), and the client opens no stream without it, so the test sets that capability itself. Without Node 22 these tests skip, but not in CI.
+
 ### Observation interop harness
 
 [`tests/observation_interop.py`](tests/observation_interop.py) replays the 14 observation cases over a real socket against any server that serves `observations/v1`. Its driver seeds each case's world and performs the actions: `sign-in`, `end-session`, `add-reception` and `age-out-events`. It is meant to compare the facade with a reference implementation side by side. The facade has no HTTP adapter for `ObservationScope`, so it can't be pointed at a core for observations.
